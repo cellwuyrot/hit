@@ -8,6 +8,7 @@ import AdminOrderNote from "@/components/AdminOrderNote";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
 import CampaignsPanel from "@/components/CampaignsPanel";
 import { extractYouTubeId } from "@/lib/youtube";
+import { slugify } from "@/lib/slugify";
 
 interface Category {
   id: string;
@@ -62,6 +63,15 @@ interface ImportRow {
   inStock: number;
   country: string;
   weight: number | null;
+}
+
+interface ProductImageReview {
+  file: File;
+  fileName: string;
+  productId?: string;
+  productName?: string;
+  hasImage: boolean;
+  issue?: string;
 }
 
 interface SliderImage {
@@ -122,6 +132,17 @@ const statusLabels: Record<string, string> = {
   delivered: "Доставлен",
   cancelled: "Отменён",
 };
+
+function productImageNameKeys(value: string, isFileName = false): string[] {
+  const basename = isFileName ? value.split(/[\\/]/).pop() || value : value;
+  const title = isFileName ? basename.replace(/\.[^.]+$/, "") : basename;
+  const compact = (text: string) => text
+    .normalize("NFKC")
+    .toLocaleLowerCase("ru-RU")
+    .replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+  return [...new Set([compact(title), compact(slugify(title))].filter(Boolean))];
+}
 
 type TabType = "campaigns" | "overview" | "analytics" | "categories" | "products" | "popular" | "slider" | "presentation" | "news" | "orders" | "chats" | "reviews" | "videos" | "callbacks" | "clients" | "synonyms" | "settings" | "site-editor" | "company";
 
@@ -633,6 +654,11 @@ export default function AdminPage() {
   const [importLoading, setImportLoading] = useState(false);
   const [importHeaders, setImportHeaders] = useState<string[]>([]);
   const [importColumnMap, setImportColumnMap] = useState<Record<string, string>>({});
+  const [productImageReview, setProductImageReview] = useState<ProductImageReview[]>([]);
+  const [productImageReplaceExisting, setProductImageReplaceExisting] = useState(false);
+  const [productImageBusy, setProductImageBusy] = useState(false);
+  const [productImageProgress, setProductImageProgress] = useState("");
+  const [productImageStatus, setProductImageStatus] = useState("");
   const [importSample, setImportSample] = useState<Record<string, string>[]>([]);
   const [importRawRows, setImportRawRows] = useState<Record<string, string>[]>([]);
   const [importStep, setImportStep] = useState<"idle" | "mapping" | "preview">("idle");
@@ -893,6 +919,149 @@ export default function AdminPage() {
       setProdForm((prev) => ({ ...prev, [field]: data.url }));
     }
     setUploadingImage(null);
+  };
+
+  const handleProductImageFolder = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(event.target.files || []);
+    event.target.value = "";
+    setProductImageReview([]);
+    setProductImageStatus("");
+    setProductImageProgress("");
+    setProductImageReplaceExisting(false);
+
+    const supportedExtensions = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
+    const files = selectedFiles.filter((file) => {
+      const extension = file.name.toLowerCase().slice(file.name.lastIndexOf("."));
+      return supportedExtensions.has(extension);
+    });
+    const ignoredCount = selectedFiles.length - files.length;
+
+    if (files.length > 1000) {
+      setProductImageStatus("В папке больше 1 000 изображений. Разделите загрузку на несколько папок.");
+      return;
+    }
+    if (files.length === 0) {
+      setProductImageStatus(selectedFiles.length ? "В выбранной папке нет поддерживаемых изображений." : "");
+      return;
+    }
+
+    const productKeys = new Map<string, Product[]>();
+    for (const product of products) {
+      for (const key of productImageNameKeys(product.name)) {
+        const matches = productKeys.get(key) || [];
+        if (!matches.some((item) => item.id === product.id)) matches.push(product);
+        productKeys.set(key, matches);
+      }
+    }
+
+    const candidates = files.map((file) => {
+      const possibleProducts = new Map<string, Product>();
+      for (const key of productImageNameKeys(file.name, true)) {
+        for (const product of productKeys.get(key) || []) possibleProducts.set(product.id, product);
+      }
+      return {
+        file,
+        fileName: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+        possibleProducts: [...possibleProducts.values()],
+      };
+    });
+
+    const fileCountsByProduct = new Map<string, number>();
+    for (const candidate of candidates) {
+      if (candidate.possibleProducts.length === 1) {
+        const id = candidate.possibleProducts[0].id;
+        fileCountsByProduct.set(id, (fileCountsByProduct.get(id) || 0) + 1);
+      }
+    }
+
+    const review: ProductImageReview[] = candidates.map((candidate) => {
+      if (candidate.possibleProducts.length === 0) {
+        return { file: candidate.file, fileName: candidate.fileName, hasImage: false, issue: "Точное совпадение не найдено" };
+      }
+      if (candidate.possibleProducts.length > 1) {
+        return { file: candidate.file, fileName: candidate.fileName, hasImage: false, issue: "Название подходит нескольким товарам" };
+      }
+      const product = candidate.possibleProducts[0];
+      if ((fileCountsByProduct.get(product.id) || 0) > 1) {
+        return { file: candidate.file, fileName: candidate.fileName, productId: product.id, productName: product.name, hasImage: !!product.image, issue: "Несколько файлов подходят одному товару" };
+      }
+      return { file: candidate.file, fileName: candidate.fileName, productId: product.id, productName: product.name, hasImage: !!product.image };
+    });
+    setProductImageReview(review);
+
+    const exactMatches = review.filter((item) => item.productId && !item.issue).length;
+    const skippedExisting = review.filter((item) => item.productId && !item.issue && item.hasImage).length;
+    const unresolved = review.filter((item) => item.issue).length;
+    setProductImageStatus(
+      `Найдено файлов: ${files.length}. Точные совпадения: ${exactMatches}. Уже с фото: ${skippedExisting}. Без однозначного совпадения: ${unresolved}.${ignoredCount ? ` Пропущено неподдерживаемых файлов: ${ignoredCount}.` : ""}`,
+    );
+  };
+
+  const uploadProductImages = async () => {
+    const uploadable = productImageReview.filter((item) =>
+      item.productId && !item.issue && (productImageReplaceExisting || !item.hasImage),
+    );
+    if (!uploadable.length) return;
+
+    setProductImageBusy(true);
+    setProductImageStatus("");
+    const uploaded: { productId: string; image: string }[] = [];
+    const errors: string[] = [];
+
+    try {
+      for (let index = 0; index < uploadable.length; index++) {
+        const item = uploadable[index];
+        setProductImageProgress(`Загрузка файлов: ${index + 1} из ${uploadable.length}`);
+        const formData = new FormData();
+        formData.append("file", item.file);
+        const response = await fetch("/api/admin/upload", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.url) {
+          errors.push(`${item.file.name}: ${result.error || "ошибка загрузки"}`);
+          continue;
+        }
+        uploaded.push({ productId: item.productId!, image: result.url });
+      }
+
+      let updated = 0;
+      let skipped = 0;
+      for (let start = 0; start < uploaded.length; start += 100) {
+        setProductImageProgress(`Привязка изображений: ${Math.min(start + 100, uploaded.length)} из ${uploaded.length}`);
+        const response = await fetch("/api/admin/products/images", {
+          method: "POST",
+          headers: hdrs(),
+          body: JSON.stringify({
+            items: uploaded.slice(start, start + 100),
+            replaceExisting: productImageReplaceExisting,
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Не удалось привязать изображения");
+        updated += Number(result.updated) || 0;
+        skipped += Number(result.skipped) || 0;
+      }
+
+      if (uploaded.length) {
+        const uploadedIds = new Set(uploaded.map((item) => item.productId));
+        setProductImageReview((current) => current.map((item) =>
+          item.productId && uploadedIds.has(item.productId) ? { ...item, hasImage: true } : item,
+        ));
+        await fetchData();
+      }
+      const summary = `Привязано изображений: ${updated}. Пропущено при сохранении: ${skipped}. Ошибок загрузки: ${errors.length}.`;
+      setProductImageStatus(errors.length ? `${summary} ${errors.slice(0, 3).join("; ")}` : summary);
+    } catch (error) {
+      setProductImageStatus(
+        `${error instanceof Error ? error.message : "Ошибка при привязке фото"}. Загружено файлов: ${uploaded.length}; проверьте каталог перед повторной загрузкой.`,
+      );
+    } finally {
+      setProductImageBusy(false);
+      setProductImageProgress("");
+    }
   };
 
   const updateAdminSettings = async () => {
@@ -1271,6 +1440,70 @@ export default function AdminPage() {
         {/* Products */}
         {activeTab === "products" && (
           <div className="space-y-6">
+            <div className="bg-bg-white rounded-xl border border-border p-5">
+              <h2 className="font-bold text-text-dark mb-2">Загрузка фото товаров из папки</h2>
+              <p className="text-sm text-text-gray mb-3">
+                Выберите папку с изображениями. Название файла сопоставляется с названием товара без учёта регистра, пробелов и знаков препинания. Загружаются только однозначные совпадения.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white text-sm px-4 py-2 rounded-lg cursor-pointer transition-colors">
+                  {productImageReview.length ? "Выбрать другую папку" : "Выбрать папку"}
+                  <input
+                    type="file"
+                    multiple
+                    accept=".jpg,.jpeg,.png,.gif,.webp"
+                    className="hidden"
+                    ref={(element) => {
+                      element?.setAttribute("webkitdirectory", "");
+                      element?.setAttribute("directory", "");
+                    }}
+                    onChange={handleProductImageFolder}
+                  />
+                </label>
+                {productImageReview.length > 0 && (
+                  <>
+                    <label className="inline-flex items-center gap-2 text-sm text-text-gray">
+                      <input
+                        type="checkbox"
+                        checked={productImageReplaceExisting}
+                        onChange={(event) => setProductImageReplaceExisting(event.target.checked)}
+                        disabled={productImageBusy}
+                        className="w-4 h-4 rounded"
+                      />
+                      Заменять уже загруженные фото
+                    </label>
+                    <button
+                      type="button"
+                      onClick={uploadProductImages}
+                      disabled={productImageBusy || !productImageReview.some((item) => item.productId && !item.issue && (productImageReplaceExisting || !item.hasImage))}
+                      className="bg-success hover:bg-green-600 disabled:opacity-50 text-white text-sm px-4 py-2 rounded-lg transition-colors"
+                    >
+                      {productImageBusy ? "Загрузка…" : `Загрузить фото (${productImageReview.filter((item) => item.productId && !item.issue && (productImageReplaceExisting || !item.hasImage)).length})`}
+                    </button>
+                  </>
+                )}
+                {productImageProgress && <span className="text-sm text-text-gray" role="status">{productImageProgress}</span>}
+              </div>
+              {productImageStatus && <p className="mt-3 text-sm text-text-gray" role="status" aria-live="polite">{productImageStatus}</p>}
+              {productImageReview.length > 0 && (
+                <div className="mt-3 border-t border-border pt-3 space-y-1">
+                  {productImageReview.filter((item) => item.productId && !item.issue).slice(0, 8).map((item) => (
+                    <p key={`${item.productId}-${item.fileName}`} className="text-xs text-text-gray break-all">
+                      ✓ {item.fileName} → {item.productName}{item.hasImage ? " (уже есть фото)" : ""}
+                    </p>
+                  ))}
+                  {productImageReview.filter((item) => item.issue).slice(0, 4).map((item) => (
+                    <p key={`${item.fileName}-${item.issue}`} className="text-xs text-orange-700 break-all">
+                      — {item.fileName}: {item.issue}
+                    </p>
+                  ))}
+                  {(productImageReview.filter((item) => item.productId && !item.issue).length > 8 || productImageReview.filter((item) => item.issue).length > 4) && (
+                    <p className="text-xs text-text-gray">Показана часть списка; остальные результаты учтены в итогах.</p>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Import section */}
             <div className="bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-3">Импорт товаров</h2>
