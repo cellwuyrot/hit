@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { yandexCategoryIds } from "@/lib/yandex-category-ids";
 
 const SITE_URL = "https://tophitt.ru";
 const STORE_NAME = "ТОПХИТ";
@@ -22,9 +23,10 @@ export async function GET() {
 
   const now = new Date().toISOString().replace("T", " ").slice(0, 19);
 
+  const categoryId = yandexCategoryIds(categories);
   const categoryXml = categories.map((c) => {
-    const parentAttr = c.parentId ? ` parentId="${escapeXml(c.parentId)}"` : "";
-    return `      <category id="${escapeXml(c.id)}"${parentAttr}>${escapeXml(c.name)}</category>`;
+    const parentAttr = c.parentId ? ` parentId="${categoryId(c.parentId)}"` : "";
+    return `      <category id="${categoryId(c.id)}"${parentAttr}>${escapeXml(c.name)}</category>`;
   }).join("\n");
 
   const offerXml = products.map((p) => {
@@ -42,7 +44,7 @@ export async function GET() {
 
     offer += `
         <currencyId>RUR</currencyId>
-        <categoryId>${escapeXml(p.categoryId)}</categoryId>`;
+        <categoryId>${categoryId(p.categoryId)}</categoryId>`;
 
     if (p.image) {
       offer += `\n        <picture>${escapeXml(imageUrl)}</picture>`;

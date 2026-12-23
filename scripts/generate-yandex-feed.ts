@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { yandexCategoryIds } from "../src/lib/yandex-category-ids";
 import Database from "better-sqlite3";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "path";
@@ -71,9 +72,10 @@ function main() {
   console.log(`Generating Yandex feed: ${categories.length} categories, ${products.length} products...`);
 
 
+  const categoryId = yandexCategoryIds(categories);
   const categoryXml = categories.map((c) => {
-    const parentAttr = c.parentId ? ` parentId="${escapeXml(c.parentId)}"` : "";
-    return `      <category id="${escapeXml(c.id)}"${parentAttr}>${escapeXml(c.name)}</category>`;
+    const parentAttr = c.parentId ? ` parentId="${categoryId(c.parentId)}"` : "";
+    return `      <category id="${categoryId(c.id)}"${parentAttr}>${escapeXml(c.name)}</category>`;
   }).join("\n");
 
   const offerXml = products.map((p) => {
@@ -91,7 +93,7 @@ function main() {
 
     offer += `
         <currencyId>RUR</currencyId>
-        <categoryId>${escapeXml(p.categoryId)}</categoryId>`;
+        <categoryId>${categoryId(p.categoryId)}</categoryId>`;
 
     if (p.image) {
       offer += `\n        <picture>${escapeXml(imageUrl)}</picture>`;
