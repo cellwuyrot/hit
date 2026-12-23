@@ -30,7 +30,6 @@ interface ProductRow {
   brand: string;
   color: string;
   productType: string;
-  country: string;
   barcode: string;
   weight: number | null;
   categoryName: string;
@@ -99,9 +98,6 @@ function main() {
       itemXml += `\n      <g:color>${escapeXml(p.color)}</g:color>`;
     }
 
-    if (p.country) {
-      itemXml += `\n      <g:country_of_origin>${escapeXml(p.country)}</g:country_of_origin>`;
-    }
 
     itemXml += `\n    </item>`;
     return itemXml;

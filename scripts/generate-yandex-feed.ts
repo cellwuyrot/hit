@@ -1,10 +1,11 @@
+import "dotenv/config";
 import Database from "better-sqlite3";
-import { writeFileSync } from "fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "path";
 
 const SITE_URL = "https://tophitt.ru";
 const STORE_NAME = "ТОПХИТ";
-const COMPANY_NAME = "ИП Чибисов А.С.";
+const COMPANY_NAME = "ИП Атаманова Н.О.";
 const FEED_FILE = path.join(process.cwd(), "public", "yandex-feed.xml");
 
 function escapeXml(str: string): string {
@@ -39,6 +40,7 @@ interface ProductRow {
   productType: string;
   country: string;
   barcode: string;
+  code: string;
   weight: number | null;
   volume: number | null;
   packSize: number | null;
@@ -48,20 +50,26 @@ interface ProductRow {
 }
 
 function main() {
-  const dbPath = path.join(process.cwd(), "dev.db");
-  const db = new Database(dbPath);
-
-  const categories = db.prepare("SELECT id, name, parentId FROM Category ORDER BY \"order\"").all() as CategoryRow[];
-  const products = db.prepare(`
+  const now = new Date().toISOString();
+  const dbPath = (process.env.DATABASE_URL || "file:./dev.db").replace(/^file:/, "");
+  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+  const readCatalog = db.transaction(() => {
+    const categories = db.prepare("SELECT id, name, parentId FROM Category ORDER BY \"order\"").all() as CategoryRow[];
+    const products = db.prepare(`
     SELECT p.*, c.name as categoryName
     FROM Product p
     LEFT JOIN Category c ON p.categoryId = c.id
-    WHERE p.inStock > 0
+    WHERE p.inStock > 0 AND p.price > 0
   `).all() as ProductRow[];
+    return { categories, products };
+  });
+  const { categories, products } = (() => {
+    try { return readCatalog(); }
+    finally { db.close(); }
+  })();
 
   console.log(`Generating Yandex feed: ${categories.length} categories, ${products.length} products...`);
 
-  const now = new Date().toISOString().replace("T", " ").slice(0, 19);
 
   const categoryXml = categories.map((c) => {
     const parentAttr = c.parentId ? ` parentId="${escapeXml(c.parentId)}"` : "";
@@ -97,6 +105,10 @@ function main() {
 
     if (p.brand) {
       offer += `\n        <vendor>${escapeXml(p.brand)}</vendor>`;
+    }
+
+    if (p.code) {
+      offer += `\n        <vendorCode>${escapeXml(p.code)}</vendorCode>`;
     }
 
     if (p.description) {
@@ -148,19 +160,20 @@ function main() {
     <categories>
 ${categoryXml}
     </categories>
-    <delivery-options>
-      <option cost="0" days="1-3" order-before="18"/>
-    </delivery-options>
     <offers>
 ${offerXml}
     </offers>
   </shop>
 </yml_catalog>`;
 
-  writeFileSync(FEED_FILE, feed, "utf-8");
+  const temporaryFile = `${FEED_FILE}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporaryFile, feed, "utf-8");
+    renameSync(temporaryFile, FEED_FILE);
+  } finally {
+    rmSync(temporaryFile, { force: true });
+  }
   console.log(`Yandex feed saved to ${FEED_FILE} (${products.length} products)`);
-
-  db.close();
 }
 
 main();
