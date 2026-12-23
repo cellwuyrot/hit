@@ -1,3 +1,5 @@
+import CatalogPills from "@/components/CatalogPills";
+import { catalogFacet } from "@/lib/catalog-labels";
 import CatalogSort from "@/components/CatalogSort";
 import CategoryBrowser from "@/components/CategoryBrowser";
 import Header from "@/components/Header";
@@ -57,13 +59,19 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
       where.OR = buildSearchConditions(terms);
     }
   }
+  if (searchParams.collection === "stock") where.inStock = { gt: 0 };
+  if (searchParams.collection === "sale") where.oldPrice = { gt: prisma.product.fields.price };
+  if (searchParams.collection === "new") where.createdAt = { gte: new Date(new Date().getTime() - 7 * 24 * 60 * 60 * 1000) };
   if (priceFrom !== undefined || priceTo !== undefined) {
     where.price = {};
     if (priceFrom !== undefined) (where.price as Record<string, number>).gte = priceFrom;
     if (priceTo !== undefined) (where.price as Record<string, number>).lte = priceTo;
   }
-  if (brands && brands.length > 0) where.brand = { in: brands };
-  if (types && types.length > 0) where.productType = { in: types };
+  const allProducts = await prisma.product.findMany({ select: { brand: true, productType: true, color: true, price: true } });
+  const brandFacet = catalogFacet(allProducts.map((p) => p.brand), brands);
+  const typeFacet = catalogFacet(allProducts.map((p) => p.productType), types);
+  if (brandFacet.matches.length) where.brand = { in: brandFacet.matches };
+  if (typeFacet.matches.length) where.productType = { in: typeFacet.matches };
   if (colors && colors.length > 0) where.color = { in: colors };
 
   let orderBy: Record<string, string> = {};
@@ -77,10 +85,9 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
   const page = Math.max(1, parseInt(searchParams.page || "1", 10) || 1);
   const skip = (page - 1) * PER_PAGE;
 
-  const [totalCount, rawProducts, allProducts, categories] = await Promise.all([
+  const [totalCount, rawProducts, categories] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({ where, orderBy, include: { category: true }, take: PER_PAGE, skip }),
-    prisma.product.findMany({ select: { brand: true, productType: true, color: true, price: true } }),
     prisma.category.findMany({
       where: { parentId: null },
       orderBy: { order: "asc" },
@@ -95,8 +102,8 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
     ? [...rawProducts].sort((a, b) => a.name.localeCompare(b.name, "ru"))
     : rawProducts;
 
-  const allBrands = [...new Set(allProducts.map((p) => p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
-  const allTypes = [...new Set(allProducts.map((p) => p.productType).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+  const allBrands = brandFacet.labels;
+  const allTypes = typeFacet.labels;
   const allColors = [...new Set(allProducts.map((p) => p.color).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const { minPrice, maxPrice } = allProducts.reduce((range, p) => ({ minPrice: Math.min(range.minPrice, p.price), maxPrice: Math.max(range.maxPrice, p.price) }), { minPrice: 0, maxPrice: 10000 });
 
@@ -116,7 +123,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
         <div className="mt-4 bg-bg-white rounded-xl border border-border p-5">
           <h3 className="font-bold text-text-dark mb-3">Категории</h3>
           <ul className="space-y-1">
-            {categories.map((cat) => (
+            {categories.filter((cat) => cat._count.products || cat.children.some((child) => child._count.products)).map((cat) => (
               <li key={cat.id}>
                 <Link
                   href={`/catalog/${cat.slug}`}
@@ -127,7 +134,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
                 </Link>
                 {cat.children && cat.children.length > 0 && (
                   <ul className="ml-4 mt-1 mb-2 space-y-1 border-l-2 border-border pl-3">
-                    {cat.children.map((sub: { id: string; slug: string; name: string; _count: { products: number } }) => (
+                    {cat.children.filter((child) => child._count.products).map((sub: { id: string; slug: string; name: string; _count: { products: number } }) => (
                       <li key={sub.id}>
                         <Link
                           href={`/catalog/${cat.slug}/${sub.slug}`}
@@ -147,7 +154,8 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
       </div>
 
       <div className="flex-1 min-w-0">
-        {!search && <CategoryBrowser categories={categories} />}
+        <CatalogPills params={searchParams} />
+        {!search && !searchParams.collection && <CategoryBrowser categories={categories.map((category) => ({ ...category, children: category.children.filter((child) => child._count.products > 0) })).filter((category) => category._count.products > 0 || category.children.length > 0)} />}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-2 sm:gap-3">
           <MobileFilterDrawer
             brands={allBrands}
@@ -192,6 +200,9 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
                 image={product.image}
                 inStock={product.inStock}
                 categorySlug={product.category.slug}
+                brand={product.brand}
+                weight={product.weight}
+                volume={product.volume}
               />
             ))}
           </div>

@@ -1,3 +1,4 @@
+import StorefrontHeroArt from "@/components/StorefrontHeroArt";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import HeroSlider from "@/components/HeroSlider";
@@ -15,7 +16,7 @@ export default async function HomePage() {
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-  const [slides, categories, featuredProducts, newProducts, saleProducts, wholesaleProducts, reviews] = await Promise.all([
+  const [slides, categories, featuredProducts, newProducts, saleProducts, reviews] = await Promise.all([
     prisma.sliderImage.findMany({ where: { active: true }, orderBy: { order: "asc" } }),
     prisma.category.findMany({
       where: { parentId: null },
@@ -37,12 +38,6 @@ export default async function HomePage() {
       take: 4,
       where: { oldPrice: { not: null } },
       orderBy: { updatedAt: "desc" },
-      include: { category: true, reviews: { select: { rating: true } } },
-    }),
-    prisma.product.findMany({
-      take: 8,
-      where: { isWholesale: true },
-      orderBy: { createdAt: "desc" },
       include: { category: true, reviews: { select: { rating: true } } },
     }),
     prisma.review.findMany({
@@ -76,39 +71,15 @@ export default async function HomePage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteLd) }} />
       <main className="flex-1">
         <section className="max-w-7xl mx-auto px-4 py-6">
-          <div className="home-hero relative overflow-hidden rounded-xl min-h-[390px] md:min-h-[360px] flex items-start md:items-center p-6 sm:p-10 md:p-14">
-            <div className="relative z-10 max-w-md">
-              <p className="text-primary uppercase tracking-widest text-xs font-bold mb-4">Товары для каждого дня</p>
-              <h1 className="font-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-text-dark leading-tight mb-4">Всё нужное —<br />в одном месте</h1>
-              <p className="text-text-gray text-base leading-relaxed mb-6">Товары для дома и бизнеса: выбирайте поштучно или упаковками.</p>
-              <div className="flex flex-wrap gap-3"><Link href="/catalog" className="inline-flex items-center min-h-11 bg-primary hover:bg-primary-dark text-white font-semibold px-6 py-3 rounded-lg">Перейти в каталог <span aria-hidden="true" className="ml-3">→</span></Link><Link href="/wholesale" className="inline-flex items-center min-h-11 bg-white/90 text-primary border border-border font-semibold px-6 py-3 rounded-lg">Оптовым клиентам</Link></div>
+          <div className="relative isolate flex min-h-52 items-center overflow-hidden rounded-3xl bg-linear-to-br from-primary-dark via-primary to-primary-light px-5 py-7 text-white sm:min-h-72 sm:px-10">
+            <div className="relative z-10 max-w-[64%]">
+              <h1 className="font-heading text-2xl font-extrabold leading-tight sm:text-5xl">Всё нужное —<br />в одном месте</h1>
+              <p className="mt-3 hidden text-blue-100 sm:block">Товары для дома и бизнеса поштучно и упаковками.</p>
+              <Link href="/catalog" className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-white px-4 font-semibold text-primary-dark shadow-md hover:bg-blue-50">Перейти в каталог <span aria-hidden="true" className="ml-2">→</span></Link>
             </div>
+            <StorefrontHeroArt images={[...new Set(featuredProducts.map((product) => product.image).filter(Boolean))].slice(0, 3)} />
           </div>
         </section>
-        {slides.length > 0 && <section className="max-w-7xl mx-auto px-4 pb-5"><HeroSlider slides={slides} /></section>}
-
-        {/* Advantages */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-              {[
-                { icon: "🚚", key: "home-benefit-1", title: "Доставка и самовывоз", desc: "Подробнее об условиях на сайте" },
-                { icon: "🛡️", key: "home-benefit-2", title: "Товары для дома", desc: "Выбор для повседневных задач" },
-                { icon: "💬", key: "home-benefit-3", title: "Поддержка покупателей", desc: "Свяжитесь с нами по вопросам заказа" },
-                { icon: "↩️", key: "home-benefit-4", title: "Розница и опт", desc: "Покупайте в нужном количестве" },
-              ].map((item) => (
-                <div key={item.key} className="bg-bg-white rounded-xl border border-border p-3 sm:p-4 flex items-start gap-2.5 sm:gap-3 hover:shadow-md transition-shadow">
-                  <span className="text-xl sm:text-2xl flex-shrink-0">{item.icon}</span>
-                  <div>
-                    <InlineSetting settingKey={`${item.key}-title`} fallback={item.title} as="h3" className="font-heading text-xs sm:text-sm font-bold text-text-dark" />
-                    <InlineSetting settingKey={`${item.key}-desc`} fallback={item.desc} as="p" className="text-xs sm:text-sm text-text-gray mt-0.5" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </ScrollReveal>
-
         {/* Categories */}
         <ScrollReveal>
           <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
@@ -116,12 +87,12 @@ export default async function HomePage() {
               <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Категории товаров</h2>
               <Link href="/catalog" className="text-primary hover:underline text-xs sm:text-sm">Все категории →</Link>
             </div>
-            <CategoryGrid categories={categories.map(c => ({ id: c.id, name: c.name, slug: c.slug, icon: c.icon, children: c.children.map(ch => ({ id: ch.id, name: ch.name, slug: ch.slug, icon: ch.icon })), _count: c._count }))} />
+            <CategoryGrid categories={categories.map(c => ({ id: c.id, name: c.name, slug: c.slug, icon: c.icon, children: c.children.map(ch => ({ id: ch.id, name: ch.name, slug: ch.slug, icon: ch.icon, _count: ch._count })), _count: c._count }))} />
           </section>
         </ScrollReveal>
 
         {/* Sale products */}
-        {saleProducts.length > 0 && (
+        {saleProducts.some((product) => product.oldPrice !== null && product.oldPrice > product.price) && (
           <ScrollReveal>
             <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
               <div className="bg-gradient-to-r from-danger/10 to-accent/10 rounded-xl p-4 sm:p-6 border border-danger/20">
@@ -133,7 +104,7 @@ export default async function HomePage() {
                   <Link href="/catalog?sort=price_asc" className="text-danger hover:underline text-xs sm:text-sm font-medium">Все акции →</Link>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-                  {saleProducts.map((product) => (
+                  {saleProducts.filter((product) => product.oldPrice !== null && product.oldPrice > product.price).map((product) => (
                     <ProductCard
                       key={product.id}
                       id={product.id}
@@ -144,71 +115,9 @@ export default async function HomePage() {
                       image={product.image}
                       inStock={product.inStock}
                       categorySlug={product.category.slug}
-                      rating={getAvgRating(product.reviews)}
-                      reviewCount={product.reviews.length}
-                    />
-                  ))}
-                </div>
-              </div>
-            </section>
-          </ScrollReveal>
-        )}
-
-        {/* Featured products */}
-        <ScrollReveal>
-          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
-            <div className="flex items-center justify-between mb-4 sm:mb-6">
-              <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Популярные товары</h2>
-              <Link href="/catalog" className="text-primary hover:underline text-xs sm:text-sm">Все товары →</Link>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-              {featuredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  id={product.id}
-                  name={product.name}
-                  slug={product.slug}
-                  price={product.price}
-                  oldPrice={product.oldPrice}
-                  image={product.image}
-                  inStock={product.inStock}
-                  categorySlug={product.category.slug}
-                  rating={getAvgRating(product.reviews)}
-                  reviewCount={product.reviews.length}
-                  isFeatured={product.isFeatured}
-                />
-              ))}
-            </div>
-          </section>
-        </ScrollReveal>
-
-        {/* Wholesale catalog */}
-        {wholesaleProducts.length > 0 && (
-          <ScrollReveal>
-            <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
-              <div className="bg-gradient-to-r from-primary/10 to-secondary/10 rounded-xl p-4 sm:p-6 border border-primary/20">
-                <div className="flex items-center justify-between mb-4 sm:mb-6">
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    <span className="text-xl sm:text-2xl">📦</span>
-                    <div>
-                      <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Оптовый каталог</h2>
-                      <p className="text-text-gray text-xs sm:text-sm mt-0.5">Товары для оптовых клиентов — специальные цены</p>
-                    </div>
-                  </div>
-                  <Link href="/wholesale" className="text-primary hover:underline text-xs sm:text-sm font-medium whitespace-nowrap">Условия опта →</Link>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-                  {wholesaleProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      id={product.id}
-                      name={product.name}
-                      slug={product.slug}
-                      price={product.price}
-                      oldPrice={product.oldPrice}
-                      image={product.image}
-                      inStock={product.inStock}
-                      categorySlug={product.category.slug}
+                      brand={product.brand}
+                      weight={product.weight}
+                      volume={product.volume}
                       rating={getAvgRating(product.reviews)}
                       reviewCount={product.reviews.length}
                     />
@@ -242,6 +151,9 @@ export default async function HomePage() {
                     image={product.image}
                     inStock={product.inStock}
                     categorySlug={product.category.slug}
+                    brand={product.brand}
+                    weight={product.weight}
+                    volume={product.volume}
                     rating={getAvgRating(product.reviews)}
                     reviewCount={product.reviews.length}
                     isNew
@@ -253,6 +165,61 @@ export default async function HomePage() {
         )}
 
         {/* Customer reviews */}
+        {/* Featured products */}
+        <ScrollReveal>
+          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
+            <div className="flex items-center justify-between mb-4 sm:mb-6">
+              <h2 className="font-heading text-lg sm:text-2xl font-bold text-text-dark">Популярные товары</h2>
+              <Link href="/catalog" className="text-primary hover:underline text-xs sm:text-sm">Все товары →</Link>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
+              {featuredProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  id={product.id}
+                  name={product.name}
+                  slug={product.slug}
+                  price={product.price}
+                  oldPrice={product.oldPrice}
+                  image={product.image}
+                  inStock={product.inStock}
+                  categorySlug={product.category.slug}
+                  brand={product.brand}
+                  weight={product.weight}
+                  volume={product.volume}
+                  rating={getAvgRating(product.reviews)}
+                  reviewCount={product.reviews.length}
+                  isFeatured={product.isFeatured}
+                />
+              ))}
+            </div>
+          </section>
+        </ScrollReveal>
+
+        {slides.length > 0 && <section className="max-w-7xl mx-auto px-4 pb-5"><HeroSlider slides={slides} /></section>}
+
+        {/* Advantages */}
+        <ScrollReveal>
+          <section className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
+              {[
+                { icon: "🚚", key: "home-benefit-1", title: "Доставка и самовывоз", desc: "Подробнее об условиях на сайте" },
+                { icon: "🛡️", key: "home-benefit-2", title: "Товары для дома", desc: "Выбор для повседневных задач" },
+                { icon: "💬", key: "home-benefit-3", title: "Поддержка покупателей", desc: "Свяжитесь с нами по вопросам заказа" },
+                { icon: "↩️", key: "home-benefit-4", title: "Розница и опт", desc: "Покупайте в нужном количестве" },
+              ].map((item) => (
+                <div key={item.key} className="bg-bg-white rounded-xl border border-border p-3 sm:p-4 flex items-start gap-2.5 sm:gap-3 hover:shadow-md transition-shadow">
+                  <span className="text-xl sm:text-2xl flex-shrink-0">{item.icon}</span>
+                  <div>
+                    <InlineSetting settingKey={`${item.key}-title`} fallback={item.title} as="h3" className="font-heading text-xs sm:text-sm font-bold text-text-dark" />
+                    <InlineSetting settingKey={`${item.key}-desc`} fallback={item.desc} as="p" className="text-xs sm:text-sm text-text-gray mt-0.5" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </ScrollReveal>
+
         {reviews.length > 0 && (
           <ScrollReveal>
             <section className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 pb-6 sm:pb-10">

@@ -4,13 +4,14 @@ const PER_PAGE = 16;
 
 interface PaginationProps {
   currentPage: number;
+  anchor?: string;
   totalItems: number;
   baseParams: Record<string, string | undefined>;
 }
 
 export { PER_PAGE };
 
-export default function Pagination({ currentPage, totalItems, baseParams }: PaginationProps) {
+export default function Pagination({ currentPage, totalItems, baseParams, anchor }: PaginationProps) {
   const totalPages = Math.ceil(totalItems / PER_PAGE);
   if (totalPages <= 1) return null;
 
@@ -23,7 +24,7 @@ export default function Pagination({ currentPage, totalItems, baseParams }: Pagi
     const p = new URLSearchParams(params);
     if (page > 1) p.set("page", String(page));
     const qs = p.toString();
-    return qs ? `?${qs}` : "?";
+    return `?${qs}${anchor ? `#${anchor}` : ""}`;
   };
 
   const pages: (number | "...")[] = [];

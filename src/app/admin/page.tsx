@@ -3,6 +3,7 @@ import OrderPreferences from "@/components/OrderPreferences";
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useLiveMessages } from "@/components/useLiveMessages";
 import AdminOrderNote from "@/components/AdminOrderNote";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
@@ -150,6 +151,10 @@ interface CallbackItem {
   id: string;
   name: string;
   phone: string;
+  kind: string;
+  company: string;
+  subject: string;
+  comment: string;
   status: string;
   createdAt: string;
 }
@@ -799,10 +804,12 @@ export default function AdminPage() {
   };
 
   const deleteProduct = async (id: string) => {
-    if (!confirm("Удалить товар?")) return;
+    const product = products.find((item) => item.id === id);
+    if (!confirm(`Удалить «${product?.name ?? "товар"}» из каталога? Это действие нельзя отменить.`)) return;
     const res = await fetch("/api/admin/products", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
     if (!res.ok) { alert((await res.json()).error || "Не удалось удалить товар"); return; }
     setSelectedProducts((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    setProdPage(1);
     fetchData();
   };
 
@@ -831,7 +838,7 @@ export default function AdminPage() {
 
   const bulkDeleteProducts = async () => {
     if (selectedProducts.size === 0) return;
-    if (!confirm(`Удалить ${selectedProducts.size} товар(ов)?`)) return;
+    if (!confirm(`Удалить выбранные товары (${selectedProducts.size})? Это действие нельзя отменить.`)) return;
     const res = await fetch("/api/admin/products", {
       method: "DELETE",
       headers: hdrs(),
@@ -839,6 +846,7 @@ export default function AdminPage() {
     });
     if (!res.ok) { alert((await res.json()).error || "Не удалось удалить товары"); return; }
     setSelectedProducts(new Set());
+    setProdPage(1);
     fetchData();
   };
 
@@ -900,8 +908,11 @@ export default function AdminPage() {
     });
     if (res.ok) {
       const data = await res.json();
-      alert(`Обновлено ${data.updated} товаров`);
+      alert(`Обновлено товаров: ${data.updated}`);
       fetchData();
+    } else {
+      const data = await res.json().catch(() => null);
+      alert(data?.error || "Не удалось обновить остатки");
     }
   };
 
@@ -1355,7 +1366,7 @@ export default function AdminPage() {
 
   const topCategories = categories.filter((c) => !c.parentId);
   const tabLabels: Record<TabType, string> = {
-    campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: `Заявки на звонок`, clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
+    campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: "Заявки и звонки", clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
   };
 
   const navGroups: Record<string, TabType[]> = {
@@ -1367,33 +1378,36 @@ export default function AdminPage() {
   };
   return (
     <div className="min-h-screen bg-bg-light">
-      <header className="bg-bg-white shadow-sm border-b border-border">
+      <header className="sticky top-0 z-30 border-b border-border bg-white/95 shadow-sm backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold">Т</span>
+            <Image src="/logo.png" width={44} height={44} alt="" className="rounded-xl" />
+            <div>
+              <p className="font-heading text-lg font-extrabold leading-tight text-primary">ТОПХИТ</p>
+              <h1 className="text-xs font-medium text-text-gray sm:text-sm">Управление магазином</h1>
             </div>
-            <h1 className="text-lg font-bold text-text-dark">ТОПХИТ — Админ</h1>
           </div>
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm text-primary hover:underline">На сайт</Link>
+            <Link href="/" className="rounded-full bg-primary/10 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/15">На сайт</Link>
             <button onClick={logout} className="text-sm text-danger hover:underline">Выйти</button>
           </div>
         </div>
       </header>
 
       <div className="max-w-7xl mx-auto px-4 py-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-7">
-        <nav aria-label="Разделы управления" className="mb-6 lg:mb-0 rounded-xl border border-border bg-white p-3 self-start">
-          <p className="font-bold text-text-dark px-3 py-2">Управление магазином</p>
+        <nav aria-label="Разделы управления" className="mb-6 self-start rounded-2xl border border-border bg-white p-3 shadow-sm lg:sticky lg:top-24 lg:mb-0">
+          <p className="px-3 py-2 font-semibold text-text-dark">Разделы</p>
           <div className="flex flex-wrap lg:flex-col gap-1">
-            {Object.keys(navGroups).map(group => <div key={group} className="lg:w-full"><button onClick={() => { setNavGroup(group); setActiveTab(navGroups[group][0]); }} aria-current={navGroup === group ? "page" : undefined} className={`min-h-11 w-full text-left px-3 py-2 rounded-lg text-sm font-semibold ${navGroup === group ? "bg-primary/10 text-primary" : "text-text-gray hover:bg-bg-light"}`}>{group}</button>{navGroup === group && group !== "Обзор" && <div className="hidden lg:flex flex-col gap-1 pl-3 py-1">{navGroups[group].map(tab => <button key={tab} onClick={() => setActiveTab(tab)} aria-pressed={activeTab === tab} className={`text-left px-3 py-2 rounded-lg text-sm ${activeTab === tab ? "text-primary font-semibold bg-bg-light" : "text-text-gray hover:bg-bg-light"}`}>{tabLabels[tab]}</button>)}</div>}</div>)}
+            {Object.keys(navGroups).map(group => <div key={group} className="lg:w-full"><button onClick={() => { setNavGroup(group); setActiveTab(navGroups[group][0]); }} aria-current={navGroup === group ? "page" : undefined} className={`min-h-11 w-full text-left px-3 py-2 rounded-lg text-sm font-semibold ${navGroup === group ? "bg-primary text-white" : "text-text-gray hover:bg-bg-light"}`}>{group}</button>{navGroup === group && group !== "Обзор" && <div className="hidden lg:flex flex-col gap-1 pl-3 py-1">{navGroups[group].map(tab => <button key={tab} onClick={() => setActiveTab(tab)} aria-pressed={activeTab === tab} className={`text-left px-3 py-2 rounded-lg text-sm ${activeTab === tab ? "text-primary font-semibold bg-bg-light" : "text-text-gray hover:bg-bg-light"}`}>{tabLabels[tab]}</button>)}</div>}</div>)}
           </div>
           {navGroup !== "Обзор" && <div className="lg:hidden flex gap-2 flex-wrap pt-3 border-t border-border">{navGroups[navGroup].map(tab => <button key={tab} onClick={() => setActiveTab(tab)} aria-pressed={activeTab === tab} className={`px-3 py-2 rounded-lg text-sm ${activeTab === tab ? "bg-primary/10 text-primary font-semibold" : "text-text-gray hover:bg-bg-light"}`}>{tabLabels[tab]}</button>)}</div>}
         </nav>
         <div className="min-w-0">
         {activeTab === "overview" && <section aria-label="Рабочий стол">
-          <h2 className="text-3xl font-bold text-text-dark mb-2">Рабочий стол</h2>
-          <p className="text-text-gray mb-6">Главное для работы с магазином — без лишних элементов.</p>
+          <div className="mb-6 rounded-3xl bg-linear-to-br from-primary-dark to-primary px-6 py-7 text-white sm:px-8">
+            <h2 className="font-heading text-3xl font-extrabold">Рабочий стол</h2>
+            <p className="mt-2 text-sm text-blue-100">Заказы, каталог и настройки ТОПХИТ</p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
             <div className="bg-white border border-border rounded-xl p-5"><p className="text-sm text-text-gray">Новые заказы</p><p className="text-2xl font-bold mt-2">{overviewLoaded ? orders.filter(o => o.status === "new").length : "—"}</p></div>
             <div className="bg-white border border-border rounded-xl p-5"><p className="text-sm text-text-gray">Всего заказов</p><p className="text-2xl font-bold mt-2">{overviewLoaded ? orders.length : "—"}</p></div>
@@ -1440,6 +1454,143 @@ export default function AdminPage() {
         {/* Products */}
         {activeTab === "products" && (
           <div className="space-y-6">
+            <div className="bg-bg-white rounded-xl border border-border p-5">
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                <h2 className="font-heading text-xl font-extrabold text-text-dark">Все товары ({filteredProducts.length}{filterCategory || hideOutOfStock || productSearch ? ` из ${products.length}` : ""})</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a href="#product-form" className="rounded-xl border border-border px-3 py-2 text-sm font-semibold text-primary">Добавить товар</a>
+                  {selectedProducts.size > 0 && (
+                    <>
+                      <select value={bulkCategoryId} onChange={(e) => setBulkCategoryId(e.target.value)}
+                        className="border border-border rounded-lg px-2 py-1.5 text-sm">
+                        <option value="">Назначить категорию...</option>
+                        {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                      </select>
+                      {bulkCategoryId && (
+                        <button onClick={bulkAssignCategory} className="bg-primary hover:bg-primary-dark text-white text-sm px-3 py-1.5 rounded-lg transition-colors">
+                          Применить ({selectedProducts.size})
+                        </button>
+                      )}
+                      <button onClick={exportProducts} className="bg-accent hover:bg-blue-600 text-white text-sm px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                        Выгрузить ({selectedProducts.size})
+                      </button>
+                      <button onClick={bulkDeleteProducts} className="bg-danger hover:bg-red-700 text-white text-sm px-3 py-1.5 rounded-lg transition-colors">
+                        Удалить ({selectedProducts.size})
+                      </button>
+                    </>
+                  )}
+                  <button onClick={() => bulkSetStock(500)} className="flex min-h-10 items-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-white transition-colors hover:bg-primary-dark" title="Установить остаток 500 на все товары">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                    Поставить всем по 500
+                  </button>
+                  {(() => {
+                    const noTagsCount = products.filter((p) => !p.tags).length;
+                    return noTagsCount > 0 ? (
+                      <button onClick={exportNoTags} className="bg-orange-500 hover:bg-orange-600 text-white text-sm px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1" title="Скачать товары без мета-тегов">
+                        <span className="inline-flex items-center justify-center w-4 h-4 bg-white text-orange-600 rounded-full text-xs font-bold">!</span>
+                        Без тегов ({noTagsCount})
+                      </button>
+                    ) : null;
+                  })()}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 mb-3 flex-wrap">
+                <div className="relative">
+                  <svg className="w-4 h-4 text-text-gray absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                  <input type="text" value={productSearch} onChange={(e) => { setProductSearch(e.target.value); setProdPage(1); setSelectedProducts(new Set()); }}
+                    placeholder="Поиск по названию или бренду..."
+                    className="border border-border rounded-lg pl-9 pr-8 py-1.5 text-sm w-64 focus:outline-none focus:border-primary" />
+                  {productSearch && <button onClick={() => { setProductSearch(""); setProdPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-gray hover:text-text-dark text-lg">&times;</button>}
+                </div>
+                <select value={filterCategory} onChange={(e) => { setFilterCategory(e.target.value); setProdPage(1); setSelectedProducts(new Set()); }}
+                  className="border border-border rounded-lg px-3 py-1.5 text-sm">
+                  <option value="">Все категории</option>
+                  {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                </select>
+                <label className="flex items-center gap-1.5 text-sm text-text-gray cursor-pointer">
+                  <input type="checkbox" checked={hideOutOfStock} onChange={(e) => { setHideOutOfStock(e.target.checked); setProdPage(1); setSelectedProducts(new Set()); }} className="w-4 h-4 rounded" />
+                  Скрыть отсутствующие (0 шт)
+                </label>
+              </div>
+              {filteredProducts.length === 0 ? <p className="text-text-gray text-sm">Товаров не найдено</p> : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="border-b border-border">
+                      <th className="py-2 px-2 w-8">
+                        <input type="checkbox" checked={selectedProducts.size === paginatedProducts.length && paginatedProducts.length > 0} onChange={toggleAllProducts} className="w-4 h-4 rounded border-border cursor-pointer" />
+                      </th>
+                      <th className="text-left py-2 px-2 text-text-gray font-medium w-12">Фото</th>
+                      <th className="text-left py-2 px-2 text-text-gray font-medium">Название</th>
+                      <th className="text-left py-2 px-2 text-text-gray font-medium">Категория</th>
+                      <th className="text-right py-2 px-2 text-text-gray font-medium">Цена</th>
+                      <th className="text-right py-2 px-2 text-text-gray font-medium">В наличии</th>
+                      <th className="text-right py-2 px-2 text-text-gray font-medium">В упак.</th>
+                      <th className="text-left py-2 px-2 text-text-gray font-medium">Годен до</th>
+                      <th className="text-right py-2 px-2 text-text-gray font-medium">Действия</th>
+                    </tr></thead>
+                    <tbody>
+                      {paginatedProducts.map((prod) => (
+                        <tr key={prod.id} className={`border-b border-border/50 hover:bg-bg-light ${selectedProducts.has(prod.id) ? "bg-blue-50" : ""}`}>
+                          <td className="py-2 px-2">
+                            <input type="checkbox" checked={selectedProducts.has(prod.id)} onChange={() => toggleProductSelection(prod.id)} className="w-4 h-4 rounded border-border cursor-pointer" />
+                          </td>
+                          <td className="py-2 px-2">
+                            {prod.image ? (
+                              <img src={prod.image} alt="" className="w-10 h-10 rounded object-cover border border-border" />
+                            ) : (
+                              <div className="w-10 h-10 rounded bg-bg-light border border-border flex items-center justify-center text-text-gray text-xs">—</div>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-text-dark">
+                            {prod.isFeatured && <svg className="w-4 h-4 text-yellow-500 inline mr-1" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>}
+                            {prod.isWholesale && <svg className="w-4 h-4 text-primary inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Оптовый товар</title><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>}
+                            {!prod.tags && <span title="Нет мета-тегов" className="inline-flex items-center justify-center w-4 h-4 bg-orange-100 text-orange-600 rounded-full text-xs font-bold mr-1 cursor-help">!</span>}
+                            <Link href={`/product/${prod.slug}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Открыть карточку товара ${prod.name} в новой вкладке`}>{prod.name}</Link>
+                          </td>
+                          <td className="py-2 px-2 text-text-gray">{prod.category?.name}</td>
+                          <td className="py-2 px-2 text-right font-medium">{prod.price.toLocaleString("ru-RU")} ₽</td>
+                          <td className="py-2 px-2 text-right">{prod.inStock}</td>
+                          <td className="py-2 px-2 text-right">{prod.packSize || "—"}</td>
+                          <td className="py-2 px-2 text-text-gray text-sm">{prod.expirationDate || "—"}</td>
+                          <td className="py-2 px-2 text-right whitespace-nowrap">
+                            <button onClick={() => searchProduct(prod.name)} className="text-accent hover:underline mr-2" title="Поиск в интернете">
+                              <svg className="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                            </button>
+                            <button onClick={() => { setEditingProd(prod); setProdForm({ name: prod.name, description: prod.description, price: String(prod.price), oldPrice: prod.oldPrice ? String(prod.oldPrice) : "", image: prod.image, image2: prod.image2 || "", image3: prod.image3 || "", image4: prod.image4 || "", inStock: String(prod.inStock), packSize: prod.packSize ? String(prod.packSize) : "", expirationDate: prod.expirationDate || "", brand: prod.brand, color: prod.color, productType: prod.productType, categoryId: prod.categoryId, isFeatured: prod.isFeatured || false, isWholesale: prod.isWholesale || false, tags: prod.tags || "" }); document.getElementById("product-form")?.scrollIntoView({ block: "center" }); }} className="mr-2 rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15">Изменить</button>
+                            <button onClick={() => deleteProduct(prod.id)} className="rounded-lg px-2.5 py-1.5 font-semibold text-danger hover:bg-red-50">Удалить</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {prodTotalPages > 1 && (() => {
+                const pages: (number | "...")[] = [];
+                for (let i = 1; i <= prodTotalPages; i++) {
+                  if (i === 1 || i === prodTotalPages || (i >= prodPage - 1 && i <= prodPage + 1)) {
+                    pages.push(i);
+                  } else if (pages[pages.length - 1] !== "...") {
+                    pages.push("...");
+                  }
+                }
+                return (
+                  <div className="flex items-center justify-center gap-1 mt-4 pt-3 border-t border-border">
+                    <button onClick={() => setProdPage(p => Math.max(1, p - 1))} disabled={prodPage === 1}
+                      className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-bg-light disabled:opacity-40 disabled:cursor-not-allowed">← Назад</button>
+                    {pages.map((p, idx) => p === "..." ? (
+                      <span key={`dots-${idx}`} className="px-2 py-1.5 text-text-gray text-sm">...</span>
+                    ) : (
+                      <button key={p} onClick={() => setProdPage(p as number)}
+                        className={`w-8 h-8 text-sm rounded-lg ${p === prodPage ? "bg-primary text-white" : "border border-border hover:bg-bg-light text-text-gray"}`}>{p}</button>
+                    ))}
+                    <button onClick={() => setProdPage(p => Math.min(prodTotalPages, p + 1))} disabled={prodPage === prodTotalPages}
+                      className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-bg-light disabled:opacity-40 disabled:cursor-not-allowed">Вперёд →</button>
+                  </div>
+                );
+              })()}
+            </div>
             <div className="bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-2">Загрузка фото товаров из папки</h2>
               <p className="text-sm text-text-gray mb-3">
@@ -1649,7 +1800,7 @@ export default function AdminPage() {
 
             <div className="bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-4">{editingProd ? "Редактировать" : "Добавить"} товар</h2>
-              <form onSubmit={saveProduct} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <form id="product-form" onSubmit={saveProduct} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 <input type="text" placeholder="Название *" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} required
                   className="border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 <input type="number" placeholder="Цена *" value={prodForm.price} onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })} required
@@ -1755,142 +1906,6 @@ export default function AdminPage() {
                   </label>
                 </div>
               </form>
-            </div>
-            <div className="bg-bg-white rounded-xl border border-border p-5">
-              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                <h2 className="font-bold text-text-dark">Все товары ({filteredProducts.length}{filterCategory || hideOutOfStock || productSearch ? ` из ${products.length}` : ""})</h2>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {selectedProducts.size > 0 && (
-                    <>
-                      <select value={bulkCategoryId} onChange={(e) => setBulkCategoryId(e.target.value)}
-                        className="border border-border rounded-lg px-2 py-1.5 text-sm">
-                        <option value="">Назначить категорию...</option>
-                        {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
-                      </select>
-                      {bulkCategoryId && (
-                        <button onClick={bulkAssignCategory} className="bg-primary hover:bg-primary-dark text-white text-sm px-3 py-1.5 rounded-lg transition-colors">
-                          Применить ({selectedProducts.size})
-                        </button>
-                      )}
-                      <button onClick={exportProducts} className="bg-accent hover:bg-blue-600 text-white text-sm px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                        Выгрузить ({selectedProducts.size})
-                      </button>
-                      <button onClick={bulkDeleteProducts} className="bg-danger hover:bg-red-700 text-white text-sm px-3 py-1.5 rounded-lg transition-colors">
-                        Удалить ({selectedProducts.size})
-                      </button>
-                    </>
-                  )}
-                  <button onClick={() => bulkSetStock(10000)} className="bg-emerald-500 hover:bg-emerald-600 text-white text-sm px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1" title="Установить остаток 10 000 на все товары">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
-                    Остаток 10 000
-                  </button>
-                  {(() => {
-                    const noTagsCount = products.filter((p) => !p.tags).length;
-                    return noTagsCount > 0 ? (
-                      <button onClick={exportNoTags} className="bg-orange-500 hover:bg-orange-600 text-white text-sm px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1" title="Скачать товары без мета-тегов">
-                        <span className="inline-flex items-center justify-center w-4 h-4 bg-white text-orange-600 rounded-full text-xs font-bold">!</span>
-                        Без тегов ({noTagsCount})
-                      </button>
-                    ) : null;
-                  })()}
-                </div>
-              </div>
-              <div className="flex items-center gap-3 mb-3 flex-wrap">
-                <div className="relative">
-                  <svg className="w-4 h-4 text-text-gray absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                  <input type="text" value={productSearch} onChange={(e) => { setProductSearch(e.target.value); setProdPage(1); setSelectedProducts(new Set()); }}
-                    placeholder="Поиск по названию или бренду..."
-                    className="border border-border rounded-lg pl-9 pr-8 py-1.5 text-sm w-64 focus:outline-none focus:border-primary" />
-                  {productSearch && <button onClick={() => { setProductSearch(""); setProdPage(1); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-gray hover:text-text-dark text-lg">&times;</button>}
-                </div>
-                <select value={filterCategory} onChange={(e) => { setFilterCategory(e.target.value); setProdPage(1); setSelectedProducts(new Set()); }}
-                  className="border border-border rounded-lg px-3 py-1.5 text-sm">
-                  <option value="">Все категории</option>
-                  {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
-                </select>
-                <label className="flex items-center gap-1.5 text-sm text-text-gray cursor-pointer">
-                  <input type="checkbox" checked={hideOutOfStock} onChange={(e) => { setHideOutOfStock(e.target.checked); setProdPage(1); setSelectedProducts(new Set()); }} className="w-4 h-4 rounded" />
-                  Скрыть отсутствующие (0 шт)
-                </label>
-              </div>
-              {filteredProducts.length === 0 ? <p className="text-text-gray text-sm">Товаров не найдено</p> : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead><tr className="border-b border-border">
-                      <th className="py-2 px-2 w-8">
-                        <input type="checkbox" checked={selectedProducts.size === paginatedProducts.length && paginatedProducts.length > 0} onChange={toggleAllProducts} className="w-4 h-4 rounded border-border cursor-pointer" />
-                      </th>
-                      <th className="text-left py-2 px-2 text-text-gray font-medium w-12">Фото</th>
-                      <th className="text-left py-2 px-2 text-text-gray font-medium">Название</th>
-                      <th className="text-left py-2 px-2 text-text-gray font-medium">Категория</th>
-                      <th className="text-right py-2 px-2 text-text-gray font-medium">Цена</th>
-                      <th className="text-right py-2 px-2 text-text-gray font-medium">В наличии</th>
-                      <th className="text-right py-2 px-2 text-text-gray font-medium">В упак.</th>
-                      <th className="text-left py-2 px-2 text-text-gray font-medium">Годен до</th>
-                      <th className="text-right py-2 px-2 text-text-gray font-medium">Действия</th>
-                    </tr></thead>
-                    <tbody>
-                      {paginatedProducts.map((prod) => (
-                        <tr key={prod.id} className={`border-b border-border/50 hover:bg-bg-light ${selectedProducts.has(prod.id) ? "bg-blue-50" : ""}`}>
-                          <td className="py-2 px-2">
-                            <input type="checkbox" checked={selectedProducts.has(prod.id)} onChange={() => toggleProductSelection(prod.id)} className="w-4 h-4 rounded border-border cursor-pointer" />
-                          </td>
-                          <td className="py-2 px-2">
-                            {prod.image ? (
-                              <img src={prod.image} alt="" className="w-10 h-10 rounded object-cover border border-border" />
-                            ) : (
-                              <div className="w-10 h-10 rounded bg-bg-light border border-border flex items-center justify-center text-text-gray text-xs">—</div>
-                            )}
-                          </td>
-                          <td className="py-2 px-2 text-text-dark">
-                            {prod.isFeatured && <svg className="w-4 h-4 text-yellow-500 inline mr-1" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>}
-                            {prod.isWholesale && <svg className="w-4 h-4 text-primary inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><title>Оптовый товар</title><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>}
-                            {!prod.tags && <span title="Нет мета-тегов" className="inline-flex items-center justify-center w-4 h-4 bg-orange-100 text-orange-600 rounded-full text-xs font-bold mr-1 cursor-help">!</span>}
-                            <Link href={`/product/${prod.slug}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Открыть карточку товара ${prod.name} в новой вкладке`}>{prod.name}</Link>
-                          </td>
-                          <td className="py-2 px-2 text-text-gray">{prod.category?.name}</td>
-                          <td className="py-2 px-2 text-right font-medium">{prod.price.toLocaleString("ru-RU")} ₽</td>
-                          <td className="py-2 px-2 text-right">{prod.inStock}</td>
-                          <td className="py-2 px-2 text-right">{prod.packSize || "—"}</td>
-                          <td className="py-2 px-2 text-text-gray text-sm">{prod.expirationDate || "—"}</td>
-                          <td className="py-2 px-2 text-right whitespace-nowrap">
-                            <button onClick={() => searchProduct(prod.name)} className="text-accent hover:underline mr-2" title="Поиск в интернете">
-                              <svg className="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                            </button>
-                            <button onClick={() => { setEditingProd(prod); setProdForm({ name: prod.name, description: prod.description, price: String(prod.price), oldPrice: prod.oldPrice ? String(prod.oldPrice) : "", image: prod.image, image2: prod.image2 || "", image3: prod.image3 || "", image4: prod.image4 || "", inStock: String(prod.inStock), packSize: prod.packSize ? String(prod.packSize) : "", expirationDate: prod.expirationDate || "", brand: prod.brand, color: prod.color, productType: prod.productType, categoryId: prod.categoryId, isFeatured: prod.isFeatured || false, isWholesale: prod.isWholesale || false, tags: prod.tags || "" }); }} className="text-primary hover:underline mr-2">Изменить</button>
-                            <button onClick={() => deleteProduct(prod.id)} className="text-danger hover:underline">Удалить</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {prodTotalPages > 1 && (() => {
-                const pages: (number | "...")[] = [];
-                for (let i = 1; i <= prodTotalPages; i++) {
-                  if (i === 1 || i === prodTotalPages || (i >= prodPage - 1 && i <= prodPage + 1)) {
-                    pages.push(i);
-                  } else if (pages[pages.length - 1] !== "...") {
-                    pages.push("...");
-                  }
-                }
-                return (
-                  <div className="flex items-center justify-center gap-1 mt-4 pt-3 border-t border-border">
-                    <button onClick={() => setProdPage(p => Math.max(1, p - 1))} disabled={prodPage === 1}
-                      className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-bg-light disabled:opacity-40 disabled:cursor-not-allowed">← Назад</button>
-                    {pages.map((p, idx) => p === "..." ? (
-                      <span key={`dots-${idx}`} className="px-2 py-1.5 text-text-gray text-sm">...</span>
-                    ) : (
-                      <button key={p} onClick={() => setProdPage(p as number)}
-                        className={`w-8 h-8 text-sm rounded-lg ${p === prodPage ? "bg-primary text-white" : "border border-border hover:bg-bg-light text-text-gray"}`}>{p}</button>
-                    ))}
-                    <button onClick={() => setProdPage(p => Math.min(prodTotalPages, p + 1))} disabled={prodPage === prodTotalPages}
-                      className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-bg-light disabled:opacity-40 disabled:cursor-not-allowed">Вперёд →</button>
-                  </div>
-                );
-              })()}
             </div>
           </div>
         )}
@@ -2478,7 +2493,7 @@ function CallbacksPanel({ token }: { token: string }) {
 
   return (
     <div className="bg-bg-white rounded-xl border border-border p-5">
-      <h2 className="font-bold text-text-dark mb-4">Заявки на звонок ({callbacks.length})</h2>
+      <h2 className="font-bold text-text-dark mb-4">Заявки и звонки ({callbacks.length})</h2>
       {callbacks.length === 0 ? <p className="text-text-gray text-sm">Заявок пока нет</p> : (
         <div className="space-y-3">
           {callbacks.map((cb) => (
@@ -2490,7 +2505,11 @@ function CallbacksPanel({ token }: { token: string }) {
                   </span>
                   <span className="text-xs text-text-gray">{new Date(cb.createdAt).toLocaleString("ru-RU")}</span>
                 </div>
+                {cb.kind === "wholesale" && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">Оптовая заявка</span>}
                 <p className="font-medium text-text-dark">{cb.name}</p>
+                {cb.company && <p className="text-sm text-text-gray">Компания — {cb.company}</p>}
+                {cb.subject && <p className="text-sm text-text-gray">Интересует — {cb.subject}</p>}
+                {cb.comment && <p className="whitespace-pre-wrap break-words text-sm text-text-gray">{cb.comment}</p>}
                 <a href={`tel:${cb.phone}`} className="text-sm text-primary hover:underline">{cb.phone}</a>
               </div>
               <div className="flex items-center gap-2">

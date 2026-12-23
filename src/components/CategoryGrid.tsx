@@ -10,6 +10,7 @@ interface SubCategory {
   name: string;
   slug: string;
   icon: string;
+  _count?: { products: number };
 }
 
 interface CategoryItem {
@@ -92,8 +93,11 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
   }, []);
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-      {categories.map((cat, index) => (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
+      {categories.map((cat, index) => {
+        const children = editing ? cat.children : cat.children.filter((child) => child._count?.products !== 0);
+        if (!editing && cat._count.products === 0 && children.length === 0) return null;
+        return (
         <div
           key={cat.id}
           className={`relative ${editing ? "transition-all duration-150" : ""} ${
@@ -112,7 +116,7 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
               </svg>
             </div>
           )}
-          <div className="bg-bg-white rounded-xl border border-border p-4 sm:p-5 hover:border-primary/40 transition-colors group h-full">
+          <div className="bg-linear-to-br from-white to-bg-light rounded-2xl border border-border p-4 sm:p-5 hover:border-primary/40 transition-colors group h-full">
             {editing ? (
               <div>
                 <div className="mb-2 flex justify-start">
@@ -143,14 +147,14 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
                 <h3 className="font-semibold text-text-dark text-left text-sm sm:text-base group-hover:text-primary transition-colors">{cat.name}</h3>
               </Link>
             )}
-            {cat.children.length > 0 && (
+            {children.length > 0 && (
               <button
                 onClick={() => toggle(cat.id)}
                 aria-expanded={expanded === cat.id}
                 aria-label={`Подкатегории: ${cat.name}`}
                 className="mt-1.5 sm:mt-2 w-full min-h-11 flex items-center justify-start gap-1 text-sm text-text-gray hover:text-primary transition-colors"
               >
-                <span>Подкатегории: {cat.children.length}</span>
+                <span>Подкатегории: {children.length}</span>
                 <svg
                   className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-transform duration-200 ${expanded === cat.id ? "rotate-180" : ""}`}
                   fill="none" stroke="currentColor" viewBox="0 0 24 24"
@@ -160,9 +164,9 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
               </button>
             )}
           </div>
-          {expanded === cat.id && cat.children.length > 0 && (
+          {expanded === cat.id && children.length > 0 && (
             <div className="mt-1 bg-bg-white rounded-lg border border-border shadow-lg overflow-hidden z-10 relative animate-fade-in">
-              {cat.children.map((sub) => (
+              {children.map((sub) => (
                 <Link
                   key={sub.id}
                   href={`/catalog/${cat.slug}/${sub.slug}`}
@@ -177,7 +181,8 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

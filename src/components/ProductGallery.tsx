@@ -48,7 +48,7 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
           onMouseMove={handleMouseMove}
         >
           <Image
-            src={images[selected]}
+            src={images[selected]} unoptimized={/^https?:/.test(images[selected])}
             alt={name}
             fill
             className="object-contain p-4 transition-transform duration-300"
@@ -73,7 +73,7 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
                 onClick={() => setSelected(i)}
                 className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-lg border-2 overflow-hidden transition-all ${selected === i ? "border-primary shadow-md" : "border-border hover:border-primary/50"}`}
               >
-                <Image src={img} alt={`${name} ${i + 1}`} fill className="object-cover" />
+                <Image src={img} unoptimized={/^https?:/.test(img)} alt={`${name} ${i + 1}`} fill className="object-cover" />
               </button>
             ))}
           </div>
@@ -117,7 +117,7 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
           )}
 
           <div className="relative w-full h-full max-w-4xl max-h-[80vh] m-8" onClick={(e) => e.stopPropagation()}>
-            <Image src={images[selected]} alt={name} fill className="object-contain" />
+            <Image src={images[selected]} unoptimized={/^https?:/.test(images[selected])} alt={name} fill className="object-contain" />
           </div>
 
           {images.length > 1 && (

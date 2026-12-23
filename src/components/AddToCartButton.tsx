@@ -47,29 +47,47 @@ export default function AddToCartButton({ productId, inStock }: { productId: str
   );
 }
 
-export function AddPackButton({ productId, inStock, packSize, price }: { productId: string; inStock: number; packSize: number; price: number }) {
+export function AddPackButton({ productId, inStock, packSize, price, chooseQuantity = false }: { productId: string; inStock: number; packSize: number; price: number; chooseQuantity?: boolean }) {
   const [addedPack, setAddedPack] = useState(false);
+  const [packs, setPacks] = useState(1);
+  const [addingPack, setAddingPack] = useState(false);
+  const maxPacks = packSize > 1 ? Math.floor(Math.min(inStock, 10_000) / packSize) : 0;
+  const packCount = Math.min(packs, maxPacks);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   const addPack = async () => {
-    try { await addCartItem(productId, packSize, true); }
+    setAddingPack(true);
+    try { await addCartItem(productId, packSize * packCount, true); }
     catch (e) { showToast(e instanceof Error ? e.message : "Ошибка корзины"); return; }
+    finally { setAddingPack(false); }
     if (btnRef.current) flyToCart(btnRef.current);
     window.dispatchEvent(new Event("cart-updated"));
     setAddedPack(true);
     setTimeout(() => setAddedPack(false), 2000);
   };
 
-  const packTotal = Math.round(price * packSize * 0.9);
+  const packTotal = Math.round(price * packSize * packCount * 0.9);
 
-  if (!packSize || packSize <= 1 || inStock < packSize) return null;
+  if (!maxPacks) return null;
 
   return (
-    <button ref={btnRef} onClick={addPack}
+    <div className="space-y-2">
+      {chooseQuantity && (
+        <div className="flex items-center justify-between gap-2 text-sm text-text-gray">
+          <span>{packSize} шт. в упаковке</span>
+          <label className="flex items-center gap-2">
+            Упаковок
+            <input type="number" min={1} max={maxPacks} value={packCount} className="w-16 rounded-lg border border-border px-2 py-1"
+              onChange={(event) => setPacks(Math.max(1, Math.min(maxPacks, Math.trunc(Number(event.target.value)) || 1)))} />
+          </label>
+        </div>
+      )}
+    <button ref={btnRef} onClick={addPack} disabled={addingPack}
       className={`w-full px-6 py-3 rounded-lg font-medium transition-all duration-300 text-sm ${
-        addedPack ? "bg-success text-white scale-95" : "bg-white border border-border hover:border-primary text-primary active:scale-95"
+        addedPack ? "bg-success text-white scale-95" : chooseQuantity ? "bg-accent text-text-dark hover:bg-accent-dark" : "bg-white border border-border hover:border-primary text-primary active:scale-95"
       }`}>
-      {addedPack ? "Упаковка добавлена!" : `1 упаковка (${packSize} шт.) — ${packTotal.toLocaleString("ru-RU")} ₽ (скидка 10%)`}
+      {addedPack ? "Добавлено в корзину" : chooseQuantity ? `В корзину · ${packTotal.toLocaleString("ru-RU")} ₽` : `1 упаковка (${packSize} шт.) — ${packTotal.toLocaleString("ru-RU")} ₽ (скидка 10%)`}
     </button>
+    </div>
   );
 }

@@ -33,7 +33,7 @@ export default function RecentlyViewed() {
             className="flex-shrink-0 w-32 sm:w-40 bg-bg-white rounded-xl border border-border p-2.5 sm:p-3 hover:shadow-md transition-shadow">
             <div className="relative aspect-square mb-2 bg-bg-light rounded-lg overflow-hidden">
               {p.image ? (
-                <Image src={p.image} alt={p.name} fill className="object-contain p-1" />
+                <Image src={p.image} unoptimized={/^https?:/.test(p.image)} alt={p.name} fill className="object-contain p-1" />
               ) : (
                 <span className="flex items-center justify-center h-full text-xl text-text-light">📦</span>
               )}
