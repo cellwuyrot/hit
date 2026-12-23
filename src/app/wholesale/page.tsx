@@ -1,7 +1,13 @@
+import WholesaleInquiry from "@/components/WholesaleInquiry";
+import Pagination, { PER_PAGE } from "@/components/Pagination";
+import StorefrontHeroArt from "@/components/StorefrontHeroArt";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
+import Image from "next/image";
 import { prisma } from "@/lib/prisma";
+import { AddPackButton } from "@/components/AddToCartButton";
+import { catalogFacet } from "@/lib/catalog-labels";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { InlinePageTitle, InlinePageContent } from "@/components/InlinePageContent";
@@ -22,21 +28,120 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://tophitt.ru/wholesale" },
 };
 
-export default async function WholesalePage() {
-  const wholesalePage = await prisma.sitePage.findUnique({ where: { slug: "wholesale" } });
+export default async function WholesalePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const filters = await searchParams;
+  const value = (key: string) => typeof filters[key] === "string" ? filters[key] : "";
+  const categoryFilter = value("category");
+  const sort = value("sort");
+  const priceFrom = Number(value("priceFrom")) || 0;
+  const priceTo = Number(value("priceTo")) || Infinity;
+  const subject = value("subject").slice(0, 200);
+  const search = typeof filters.search === "string" ? filters.search.trim() : "";
+  const [wholesalePage, products] = await Promise.all([
+    prisma.sitePage.findUnique({ where: { slug: "wholesale" } }),
+    prisma.product.findMany({
+      where: { packSize: { gt: 1 }, inStock: { gt: 1 }, price: { gt: 0 } },
+      select: { id: true, name: true, slug: true, image: true, price: true, inStock: true, packSize: true, brand: true, category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } } },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+  ]);
+  const inStockPacks = products.filter((product) => product.packSize !== null && product.inStock >= product.packSize);
+  const categories = new Map(inStockPacks.map(({ category }) => {
+    const root = category.parent ?? category;
+    return [root.slug, root.name];
+  }));
+  const brand = typeof filters.brand === "string" ? filters.brand : "";
+  const brands = catalogFacet(inStockPacks.map((product) => product.brand), brand ? [brand] : []);
+  const packPrice = (product: (typeof inStockPacks)[number]) => Math.round(product.price * (product.packSize ?? 0) * 0.9);
+  const visiblePacks = inStockPacks.filter((product) =>
+    (!categoryFilter || (product.category.parent ?? product.category).slug === categoryFilter) &&
+    packPrice(product) >= priceFrom && packPrice(product) <= priceTo &&
+    (!brand || brands.matches.includes(product.brand)) &&
+    (!search || `${product.name} ${product.brand}`.toLocaleLowerCase("ru").includes(search.toLocaleLowerCase("ru"))),
+  );
+  if (sort === "price_asc" || sort === "price_desc") {
+    visiblePacks.sort((a, b) => (packPrice(a) - packPrice(b)) * (sort === "price_asc" ? 1 : -1));
+  }
+  const page = Math.min(Math.max(1, Number.parseInt(value("page"), 10) || 1), Math.max(1, Math.ceil(visiblePacks.length / PER_PAGE)));
+  const visiblePage = visiblePacks.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
   return (
     <>
       <Header />
-      <main className="flex-1 bg-bg-light">
-        <div className="max-w-4xl mx-auto px-3 sm:px-4 py-6 sm:py-8">
+      <main className="min-w-0 flex-1 bg-bg-light">
+        <div className="mx-auto w-full max-w-7xl px-3 py-6 sm:px-4 sm:py-8">
           <Breadcrumbs items={[{ label: "Оптовые продажи" }]} />
+          <div className="relative isolate overflow-hidden rounded-3xl bg-linear-to-br from-text-dark to-primary-dark px-5 py-9 text-white sm:px-10 sm:py-14">
+            <div className="relative z-10 max-w-[66%]">
+            <h1 className="font-heading text-3xl font-extrabold sm:text-5xl">Оптовые поставки ТОПХИТ</h1>
+            <p className="mt-3 max-w-xl text-blue-100">Выбирайте товары упаковками или запросите условия поставки для вашего бизнеса.</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a href="#wholesale-assortment" className="rounded-xl bg-accent px-4 py-3 font-semibold text-text-dark">Смотреть ассортимент</a>
+              <a href="#wholesale-request" className="rounded-xl border border-white/40 px-4 py-3 font-semibold">Запросить условия</a>
+            </div>
+            </div>
+            <StorefrontHeroArt wholesale images={[...new Set(inStockPacks.map((product) => product.image).filter(Boolean))].slice(0, 3)} />
+          </div>
+          <div className="mt-6">
           {wholesalePage ? (
-            <InlinePageTitle id={wholesalePage.id} title={wholesalePage.title || "Оптовые продажи — скидки от 5% до 20%"} as="h1" className="text-xl sm:text-2xl md:text-3xl font-bold text-text-dark mb-2 sm:mb-3" />
-          ) : (
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-text-dark mb-2 sm:mb-3">Оптовые продажи — скидки от 5% до 20%</h1>
-          )}
+            <InlinePageTitle id={wholesalePage.id} title={wholesalePage.title || "Условия оптовых продаж"} as="h2" className="text-xl sm:text-2xl font-bold text-text-dark mb-2" />
+          ) : null}
           <p className="text-text-gray text-sm sm:text-base mb-4 sm:mb-6">Специальные условия для ООО, ИП и физических лиц. Доставка по Москве, МО и всей России.</p>
+          </div>
+
+          <section aria-labelledby="wholesale-assortment" className="mb-8 rounded-2xl bg-bg-white p-4 shadow-sm sm:p-6">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 id="wholesale-assortment" className="text-xl font-bold text-text-dark">Товары упаковками</h2>
+              <a href="#wholesale-request" className="font-semibold text-primary hover:underline">Запросить условия поставки</a>
+            </div>
+            <nav aria-label="Категории упаковок" className="mb-4 flex gap-2 overflow-auto pb-2">
+              {[["", "Все категории"], ...categories].map(([slug, name]) => {
+                const query = new URLSearchParams(Object.entries({ search, brand, sort, priceFrom: value("priceFrom"), priceTo: value("priceTo"), category: slug }).filter(([, entry]) => entry));
+                return <Link key={slug} href={`/wholesale?${query}#wholesale-assortment`} aria-current={slug === categoryFilter ? "true" : undefined} className={`shrink-0 rounded-full border border-border px-4 py-2 text-sm font-semibold ${slug === categoryFilter ? "bg-text-dark text-white" : "hover:border-primary"}`}>{name}</Link>;
+              })}
+            </nav>
+            <form action="/wholesale#wholesale-assortment" className="mb-5 grid grid-cols-1 gap-2 rounded-2xl bg-bg-light p-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input type="hidden" name="category" value={categoryFilter} />
+              <input name="search" defaultValue={search} aria-label="Поиск по оптовому каталогу" placeholder="Найти товар" className="min-h-11 min-w-0 rounded-lg border border-border px-3" />
+              <select name="brand" defaultValue={brand} aria-label="Бренд" className="min-h-11 min-w-0 rounded-lg border border-border px-3">
+                <option value="">Все бренды</option>
+                {brands.labels.map((label) => <option key={label} value={label}>{label}</option>)}
+              </select>
+              <input type="number" min="0" name="priceFrom" defaultValue={value("priceFrom")} aria-label="Цена упаковки от" placeholder="Цена упаковки от" className="min-h-11 min-w-0 rounded-lg border border-border px-3" />
+              <input type="number" min="0" name="priceTo" defaultValue={value("priceTo")} aria-label="Цена упаковки до" placeholder="Цена упаковки до" className="min-h-11 min-w-0 rounded-lg border border-border px-3" />
+              <select name="sort" defaultValue={sort} aria-label="Сортировка упаковок" className="min-h-11 min-w-0 rounded-lg border border-border px-3"><option value="">По названию</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select>
+              <button className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-white">Показать</button>
+              <Link href="/wholesale#wholesale-assortment" className="self-center text-sm font-semibold text-primary">Сбросить фильтры</Link>
+            </form>
+            {visiblePacks.length === 0 ? (
+              <p className="text-text-gray">Подходящих упаковок сейчас нет.</p>
+            ) : (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {visiblePage.map((product) => (
+                  <article key={product.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-white p-3 shadow-sm sm:flex-row sm:p-4">
+                    <Link href={`/product/${product.slug}?mode=wholesale`} aria-label={product.name} className="relative aspect-square w-28 shrink-0 overflow-hidden rounded-xl bg-amber-50 sm:w-32">
+                      {product.image && <Image src={product.image} alt="" fill unoptimized sizes="128px" className="object-contain p-2 drop-shadow-md" />}
+                    </Link>
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <Link href={`/product/${product.slug}?mode=wholesale`} className="font-semibold text-text-dark hover:text-primary">{product.name}</Link>
+                      {product.brand && <p className="text-xs text-text-gray">{product.brand}</p>}
+                      <p className="text-lg font-extrabold">{packPrice(product).toLocaleString("ru-RU")} ₽ <span className="text-xs font-medium text-text-gray">за упаковку</span></p>
+                      <p className="text-xs font-medium text-success">● Доступно упаковок: {Math.floor(product.inStock / (product.packSize ?? 1))}</p>
+                      <AddPackButton productId={product.id} inStock={product.inStock} packSize={product.packSize ?? 0} price={product.price} chooseQuantity />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            <Pagination currentPage={page} totalItems={visiblePacks.length} baseParams={filters} anchor="wholesale-assortment" />
+          </section>
+
+          <WholesaleInquiry key={subject} subject={subject} />
+
+          <section className="mb-8 rounded-2xl border border-border bg-bg-white p-5 sm:p-7">
+            <h2 className="text-xl font-bold text-text-dark">Договоры и документы</h2>
+            <p className="mt-2 text-text-gray">Заключаем договоры поставки. Работаем с системой маркировки «Честный знак» и ФГИС «Меркурий» для товаров, на которые распространяются соответствующие требования.</p>
+          </section>
 
           {wholesalePage?.content ? (
             <div className="bg-bg-white rounded-xl border border-border p-6 md:p-8 mb-8">
@@ -132,7 +237,7 @@ export default async function WholesalePage() {
               {/* Pricing tiers */}
               <div className="bg-bg-white rounded-xl border border-border p-4 sm:p-6 mb-6 sm:mb-8">
                 <h2 className="text-lg sm:text-xl font-bold text-text-dark mb-3 sm:mb-4">Оптовые скидки</h2>
-                <div className="overflow-x-auto">
+                <div className="min-w-0 max-w-full overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-border">

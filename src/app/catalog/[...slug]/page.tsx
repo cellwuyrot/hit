@@ -1,3 +1,5 @@
+import CatalogPills from "@/components/CatalogPills";
+import { catalogFacet } from "@/lib/catalog-labels";
 import CatalogSort from "@/components/CatalogSort";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -79,13 +81,19 @@ async function CategoryContent({
   const childIds = category.children.map((c) => c.id);
   const catIds = [category.id, ...childIds];
   const where: Record<string, unknown> = { categoryId: { in: catIds } };
+  if (searchParams.collection === "stock") where.inStock = { gt: 0 };
+  if (searchParams.collection === "sale") where.oldPrice = { gt: prisma.product.fields.price };
+  if (searchParams.collection === "new") where.createdAt = { gte: new Date(new Date().getTime() - 7 * 24 * 60 * 60 * 1000) };
   if (priceFrom !== undefined || priceTo !== undefined) {
     where.price = {};
     if (priceFrom !== undefined) (where.price as Record<string, number>).gte = priceFrom;
     if (priceTo !== undefined) (where.price as Record<string, number>).lte = priceTo;
   }
-  if (brands && brands.length > 0) where.brand = { in: brands };
-  if (types && types.length > 0) where.productType = { in: types };
+  const catProducts = await prisma.product.findMany({ where: { categoryId: { in: catIds } }, select: { brand: true, productType: true, color: true, price: true, inStock: true } });
+  const brandFacet = catalogFacet(catProducts.map((p) => p.brand), brands);
+  const typeFacet = catalogFacet(catProducts.map((p) => p.productType), types);
+  if (brandFacet.matches.length) where.brand = { in: brandFacet.matches };
+  if (typeFacet.matches.length) where.productType = { in: typeFacet.matches };
   if (colors && colors.length > 0) where.color = { in: colors };
 
   let orderBy: Record<string, string> = {};
@@ -99,21 +107,17 @@ async function CategoryContent({
   const page = Math.max(1, parseInt(searchParams.page || "1", 10) || 1);
   const skip = (page - 1) * PER_PAGE;
 
-  const [totalCount, rawProducts, catProducts] = await Promise.all([
+  const [totalCount, rawProducts] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({ where, orderBy, include: { category: { include: { parent: true } } }, take: PER_PAGE, skip }),
-    prisma.product.findMany({
-      where: { categoryId: { in: catIds } },
-      select: { brand: true, productType: true, color: true, price: true, inStock: true },
-    }),
   ]);
 
   const products = sort === "name"
     ? [...rawProducts].sort((a, b) => a.name.localeCompare(b.name, "ru"))
     : rawProducts;
 
-  const allBrands = [...new Set(catProducts.map((p) => p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
-  const allTypes = [...new Set(catProducts.map((p) => p.productType).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+  const allBrands = brandFacet.labels;
+  const allTypes = typeFacet.labels;
   const allColors = [...new Set(catProducts.map((p) => p.color).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
   const prices = catProducts.map((p) => p.price);
   const minPrice = Math.min(...prices, 0);
@@ -121,7 +125,7 @@ async function CategoryContent({
 
   const minCatPrice = catProducts.length ? Math.min(...catProducts.map((p) => p.price)) : 0;
   const maxCatPrice = catProducts.length ? Math.max(...catProducts.map((p) => p.price)) : 0;
-  const brandsInCat = [...new Set(catProducts.map((p) => p.brand).filter(Boolean))];
+  const brandsInCat = allBrands;
   const inStockCount = catProducts.filter((p) => p.inStock > 0).length;
 
   const faqItems: { q: string; a: string }[] = [
@@ -222,6 +226,7 @@ async function CategoryContent({
         </div>
 
         <div className="flex-1 min-w-0">
+          <CatalogPills params={searchParams} />
           <div className="lg:hidden mb-4"><MobileFilterDrawer brands={allBrands} productTypes={allTypes} colors={allColors} minPrice={minPrice} maxPrice={maxPrice} /></div>
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <p className="text-sm text-text-gray">
@@ -257,6 +262,9 @@ async function CategoryContent({
                   image={product.image}
                   inStock={product.inStock}
                   categorySlug={product.category.slug}
+                  brand={product.brand}
+                  weight={product.weight}
+                  volume={product.volume}
                 />
               ))}
             </div>

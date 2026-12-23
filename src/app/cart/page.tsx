@@ -89,7 +89,7 @@ export default function CartPage() {
                 {items.map((item) => (
                   <div key={item.id} className={`bg-bg-white rounded-xl border ${item.isPack ? "border-green-300" : "border-border"} p-3 sm:p-4`}>
                     <div className="flex items-center gap-3 sm:gap-4">
-                      <div className="w-12 h-12 sm:w-16 sm:h-16 bg-bg-light rounded-lg flex items-center justify-center text-xl flex-shrink-0 overflow-hidden relative">{item.product.image ? <Image src={item.product.image} alt="" fill sizes="64px" className="object-contain" /> : <span aria-hidden="true">▧</span>}</div>
+                      <div className="w-12 h-12 sm:w-16 sm:h-16 bg-bg-light rounded-lg flex items-center justify-center text-xl flex-shrink-0 overflow-hidden relative">{item.product.image ? <Image src={item.product.image} unoptimized={/^https?:/.test(item.product.image)} alt="" fill sizes="64px" className="object-contain" /> : <span aria-hidden="true">▧</span>}</div>
                       <div className="flex-1 min-w-0">
                         <h3 className="font-medium text-text-dark text-sm sm:text-base truncate">{item.product.name}</h3>
                         <p className="text-xs sm:text-sm text-text-gray">
@@ -203,7 +203,7 @@ export default function CartPage() {
                       <Link key={rec.id} href={`/product/${rec.slug}`} className="bg-bg-white rounded-xl border border-border p-3 hover:shadow-lg transition-shadow group">
                         <div className="relative aspect-square mb-2 bg-bg-light rounded-lg flex items-center justify-center overflow-hidden">
                           {rec.image ? (
-                            <Image src={rec.image} alt={rec.name} fill className="object-contain p-2 group-hover:scale-105 transition-transform" />
+                            <Image src={rec.image} unoptimized={/^https?:/.test(rec.image)} alt={rec.name} fill className="object-contain p-2 group-hover:scale-105 transition-transform" />
                           ) : (
                             <div className="text-text-light text-2xl">📦</div>
                           )}

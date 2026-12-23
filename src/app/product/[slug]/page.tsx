@@ -23,6 +23,7 @@ export const revalidate = 60;
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ mode?: string }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -58,7 +59,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function ProductPage({ params }: PageProps) {
+export default async function ProductPage({ params, searchParams }: PageProps) {
+  const wholesale = (await searchParams).mode === "wholesale";
   const { slug } = await params;
   const includeOpts = {
     category: { include: { parent: true } },
@@ -82,7 +84,7 @@ export default async function ProductPage({ params }: PageProps) {
     const normalized = slugify(decodeURIComponent(slug));
     if (normalized !== slug) {
       const alt = await prisma.product.findFirst({ where: { slug: normalized } });
-      if (alt) redirect(`/product/${normalized}`);
+      if (alt) redirect(`/product/${normalized}${wholesale ? "?mode=wholesale" : ""}`);
     }
     notFound();
   }
@@ -159,7 +161,7 @@ export default async function ProductPage({ params }: PageProps) {
 
   return (
     <>
-      <Header />
+      <Header productMode={wholesale ? "wholesale" : "retail"} />
       <CategoryTracker categoryId={product.categoryId} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd).replace(/</g, "\\u003c") }} />
@@ -188,11 +190,12 @@ export default async function ProductPage({ params }: PageProps) {
             <ProductGallery
               images={[product.image, product.image2, product.image3, product.image4].filter(Boolean)}
               name={product.name}
-              discount={product.oldPrice ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100) : 0}
+              discount={product.oldPrice && product.oldPrice > product.price ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100) : 0}
             />
 
             {/* Info */}
-            <div>
+            <div className="min-w-0 rounded-3xl border border-border bg-white p-4 shadow-sm sm:p-7">
+              <p className={`mb-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${wholesale ? "bg-amber-100 text-amber-900" : "bg-primary/10 text-primary"}`}>{wholesale ? "Оптовый отдел" : "Розничный отдел"}</p>
               <InlineProductName id={product.id} name={product.name} />
 
               {/* Availability */}
@@ -208,7 +211,22 @@ export default async function ProductPage({ params }: PageProps) {
               </div>
 
               {/* Price */}
-              <InlineProductPrice id={product.id} price={product.price} oldPrice={product.oldPrice} />
+              {wholesale ? (
+                <div className="mb-5 rounded-2xl bg-amber-50 p-4">
+                  {product.packSize && product.packSize > 1 && product.price > 0 ? (
+                    <>
+                      <p className="text-sm font-semibold text-amber-900">Цена за упаковку · {product.packSize} шт.</p>
+                      <p className="mt-1 text-2xl font-extrabold">{Math.round(product.price * product.packSize * 0.9).toLocaleString("ru-RU")} ₽</p>
+                      <p className="mt-1 text-sm text-text-gray">Доступно упаковок: {Math.floor(product.inStock / product.packSize)}</p>
+                    </>
+                  ) : <p className="font-semibold text-text-dark">Для этого товара нет оптовой упаковки.</p>}
+                </div>
+              ) : (
+                <div className="mb-5 rounded-2xl bg-bg-light p-4">
+                  <p className="text-sm font-semibold text-text-gray">Цена за штуку</p>
+                  <InlineProductPrice id={product.id} price={product.price} oldPrice={product.oldPrice && product.oldPrice > product.price ? product.oldPrice : null} />
+                </div>
+              )}
 
               {/* Details */}
               <div className="space-y-2 mb-4 sm:mb-6 text-xs sm:text-sm">
@@ -220,32 +238,25 @@ export default async function ProductPage({ params }: PageProps) {
                 <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">Категория:</span><Link href={product.category.parent ? `/catalog/${product.category.parent.slug}/${product.category.slug}` : `/catalog/${product.category.slug}`} className="text-primary hover:underline">{product.category.name}</Link></div>
               </div>
 
-              {/* Actions */}
-              <div className="space-y-2 mb-3">
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <AddToCartButton productId={product.id} inStock={product.inStock} />
-                  <CompareButton productId={product.id} productName={product.name} />
-                </div>
-                {product.packSize && product.packSize > 1 && (
-                  <AddPackButton productId={product.id} inStock={product.inStock} packSize={product.packSize} price={product.price} />
+              <div className="mb-4 space-y-3">
+                {wholesale ? (
+                  <>
+                    {product.packSize && product.packSize > 1 && product.price > 0 ? (
+                      <AddPackButton productId={product.id} inStock={product.inStock} packSize={product.packSize} price={product.price} chooseQuantity />
+                    ) : null}
+                    <Link href={`/wholesale?subject=${encodeURIComponent(product.name)}#wholesale-request`} className="inline-flex min-h-11 items-center rounded-xl border border-amber-300 px-4 font-semibold text-amber-950 hover:bg-amber-50">Запросить условия поставки</Link>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <AddToCartButton productId={product.id} inStock={product.inStock} />
+                      <CompareButton productId={product.id} productName={product.name} />
+                    </div>
+                    {product.inStock > 0 && <QuickOrderButton productId={product.id} productName={product.name} />}
+                    {product.packSize && product.packSize > 1 ? <Link href="?mode=wholesale" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Посмотреть цену упаковки</Link> : null}
+                  </>
                 )}
               </div>
-
-              {/* Quick order */}
-              {product.inStock > 0 && (
-                <div className="mb-4">
-                  <QuickOrderButton productId={product.id} productName={product.name} />
-                </div>
-              )}
-
-              {/* Wholesale */}
-              <Link href="/wholesale"
-                className="inline-flex items-center gap-2 text-sm text-primary hover:underline mb-6">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                </svg>
-                Купить оптом
-              </Link>
 
               <div className="bg-white border border-border rounded-xl p-5 mb-6"><h2 className="font-bold text-text-dark mb-2">Доставка и самовывоз</h2><p className="text-sm text-text-gray mb-2">Подробные условия доставки и получения заказа.</p><Link href="/delivery" className="text-primary font-medium text-sm hover:underline">Подробнее об условиях →</Link></div>
               {/* Description */}
@@ -287,7 +298,7 @@ export default async function ProductPage({ params }: PageProps) {
                     className="bg-bg-white rounded-xl border border-border p-4 hover:shadow-lg transition-shadow">
                     <div className="relative aspect-square mb-3 bg-bg-light rounded-lg flex items-center justify-center overflow-hidden">
                       {p.image ? (
-                        <Image src={p.image} alt={p.name} fill className="object-contain p-2" />
+                        <Image src={p.image} unoptimized={/^https?:/.test(p.image)} alt={p.name} fill className="object-contain p-2" />
                       ) : (
                         <span className="text-text-light text-2xl">📦</span>
                       )}

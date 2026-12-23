@@ -2,11 +2,24 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState, useEffect, useRef, startTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef, startTransition, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import Ripple from "./Ripple";
 import { readGuestCart } from "@/lib/guest-cart";
 import InlineSetting from "./InlineSetting";
+
+const departmentKey = "tophitt-storefront-department";
+const departmentEvent = "storefront-department-change";
+
+function subscribeToDepartment(callback: () => void) {
+  window.addEventListener(departmentEvent, callback);
+  return () => window.removeEventListener(departmentEvent, callback);
+}
+
+function rememberDepartment(wholesale: boolean) {
+  sessionStorage.setItem(departmentKey, wholesale ? "wholesale" : "retail");
+  window.dispatchEvent(new Event(departmentEvent));
+}
 
 interface SearchResult {
   id: string;
@@ -18,7 +31,7 @@ interface SearchResult {
   category: { name: string; slug: string };
 }
 
-export default function Header() {
+export default function Header({ productMode }: { productMode?: "retail" | "wholesale" }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [cartCount, setCartCount] = useState(0);
@@ -31,6 +44,16 @@ export default function Header() {
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const router = useRouter();
+  const pathname = usePathname();
+  const rememberedWholesale = useSyncExternalStore(subscribeToDepartment, () => sessionStorage.getItem(departmentKey) === "wholesale", () => false);
+  const retailRoute = pathname === "/" || pathname?.startsWith("/catalog") || pathname === "/import";
+  const isWholesale = productMode ? productMode === "wholesale" : pathname === "/wholesale" || (!retailRoute && rememberedWholesale);
+  const catalogHref = isWholesale ? "/wholesale#wholesale-assortment" : "/catalog";
+
+  useEffect(() => {
+    if (productMode) rememberDepartment(productMode === "wholesale");
+    else if (pathname === "/wholesale" || retailRoute) rememberDepartment(pathname === "/wholesale");
+  }, [pathname, productMode, retailRoute]);
 
   useEffect(() => {
     const fetchCart = async () => {
@@ -108,7 +131,7 @@ export default function Header() {
   const handleSearch = () => {
     const q = searchQuery.trim();
     if (q) {
-      router.push(`/catalog?search=${encodeURIComponent(q)}`);
+      router.push(`${isWholesale ? "/wholesale" : "/catalog"}?search=${encodeURIComponent(q)}${isWholesale ? "#wholesale-assortment" : ""}`);
       setSearchQuery("");
       setMenuOpen(false);
       setShowSuggestions(false);
@@ -131,7 +154,7 @@ export default function Header() {
   };
 
   return (
-    <header className="bg-bg-white border-b border-border">
+    <header className="storefront-header bg-bg-white border-b border-border">
       {/* Top bar */}
       <div className="bg-[#f3f7fa] text-text-gray border-b border-border">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between text-[11px] sm:text-sm">
@@ -141,6 +164,10 @@ export default function Header() {
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
             <InlineSetting settingKey="header-region" fallback="Москва и МО" className="" />
+            <nav aria-label="Отдел магазина" className="flex rounded-full bg-white p-0.5 ring-1 ring-border">
+              <Link href={productMode ? pathname : "/"} aria-current={!isWholesale ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${!isWholesale ? "bg-primary text-white" : "text-text-dark hover:bg-bg-light"}`}>Розница</Link>
+              <Link href={productMode ? `${pathname}?mode=wholesale` : "/wholesale"} aria-current={isWholesale ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${isWholesale ? "bg-accent text-text-dark" : "text-text-dark hover:bg-bg-light"}`}>Опт</Link>
+            </nav>
           </div>
         </div>
       </div>
@@ -149,7 +176,7 @@ export default function Header() {
       <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 sm:py-4">
         <div className="flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo */}
-          <Link href="/" className="flex-shrink-0">
+          <Link href={isWholesale ? "/wholesale" : "/"} className="flex-shrink-0">
             <div className="flex items-center gap-2 sm:gap-3">
               <Image src="/logo.png" alt="ТОПХИТ" width={56} height={56} className="w-10 h-10 sm:w-14 sm:h-14 drop-shadow-md" />
               <div>
@@ -159,7 +186,7 @@ export default function Header() {
             </div>
           </Link>
 
-          <Link href="/catalog" className="hidden md:inline-flex items-center gap-2 bg-primary text-white font-semibold px-5 py-3 rounded-lg hover:bg-primary-dark"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg><span>Каталог</span></Link>
+          <Link href={catalogHref} className="hidden md:inline-flex items-center gap-2 bg-primary text-white font-semibold px-5 py-3 rounded-lg hover:bg-primary-dark"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg><span>Каталог</span></Link>
           {/* Search with autocomplete */}
           <div className="hidden md:flex flex-1 max-w-xl" ref={searchRef}>
             <div className="relative w-full">
@@ -281,11 +308,7 @@ export default function Header() {
         {menuOpen && (
           <div className="md:hidden mt-3 pb-2 border-t border-border pt-3 animate-fade-in">
             <nav className="mt-3 flex flex-col">
-              <Link href="/catalog" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Каталог</Link>
-              <Link href="/import" className="text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Импортные товары</Link>
-              <Link href="/wholesale" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Оптовые продажи</Link>
-              <Link href="/news" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Новости</Link>
-              <Link href="/presentation" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Презентация</Link>
+              <Link href={catalogHref} className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Каталог</Link>
               <Link href="/delivery" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Доставка</Link>
               <Link href="/about" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>О компании</Link>
               <Link href="/contacts" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Контакты</Link>
@@ -304,16 +327,26 @@ export default function Header() {
       <nav className="bg-bg-white border-t border-border hidden md:block">
         <div className="max-w-7xl mx-auto px-4">
           <ul className="flex items-center gap-4 lg:gap-6 text-sm py-3">
-            <li><Link href="/catalog" className="text-text-dark hover:text-primary font-medium transition-colors">Каталог</Link></li>
-            <li><Link href="/import" className="text-indigo-600 hover:text-indigo-800 font-medium transition-colors">Импортные товары</Link></li>
-            <li><Link href="/wholesale" className="text-text-gray hover:text-primary transition-colors">Оптовые продажи</Link></li>
-            <li><Link href="/news" className="text-text-gray hover:text-primary transition-colors">Новости</Link></li>
-            <li><Link href="/presentation" className="text-text-gray hover:text-primary transition-colors">Презентация</Link></li>
+            <li><Link href={catalogHref} className="text-text-dark hover:text-primary font-medium transition-colors">Каталог</Link></li>
             <li><Link href="/delivery" className="text-text-gray hover:text-primary transition-colors">Доставка</Link></li>
             <li><Link href="/about" className="text-text-gray hover:text-primary transition-colors">О компании</Link></li>
             <li><Link href="/contacts" className="text-text-gray hover:text-primary transition-colors">Контакты</Link></li>
           </ul>
         </div>
+      </nav>
+      <nav aria-label="Быстрые действия" className="storefront-mobile-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 px-1 pt-1.5 shadow-lg backdrop-blur md:hidden">
+        {[
+          { label: "Главная", href: isWholesale ? "/wholesale" : "/", icon: "M3 11l9-8 9 8v9H3z" },
+          { label: "Каталог", href: catalogHref, icon: "M4 5h16M4 12h16M4 19h16" },
+          { label: "Избранное", href: "/wishlist", icon: "M12 20l-7-7C1 9 7 3 12 8c5-5 11 1 7 5z" },
+          { label: cartCount ? `Корзина · ${cartCount}` : "Корзина", href: "/cart", icon: "M3 4h2l3 11h10l3-8H6m3 13h.01m9 0h.01" },
+          { label: "Профиль", href: userLabel === "Админ" ? "/admin" : "/account", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8v-2a7 7 0 0 1 14 0v2" },
+        ].map((item) => (
+          <Link key={item.label} href={item.href} className="flex min-h-11 flex-col items-center justify-center gap-1 px-0.5 text-center text-[10px] font-semibold text-text-gray hover:text-primary">
+            <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon} /></svg>
+            {item.label}
+          </Link>
+        ))}
       </nav>
     </header>
   );

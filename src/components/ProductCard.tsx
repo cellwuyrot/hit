@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef, startTransition } from "react";
 import { showToast } from "@/components/Toast";
 import { useInlineEdit } from "./InlineEditContext";
@@ -17,6 +18,9 @@ interface ProductCardProps {
   image: string;
   inStock: number;
   categorySlug: string;
+  brand?: string;
+  weight?: number | null;
+  volume?: number | null;
   rating?: number;
   reviewCount?: number;
   isNew?: boolean;
@@ -31,11 +35,15 @@ export default function ProductCard({
   oldPrice,
   image,
   inStock,
+  brand,
+  weight,
+  volume,
   rating,
   reviewCount,
   isNew,
   isFeatured,
 }: ProductCardProps) {
+  const router = useRouter();
   const [added, setAdded] = useState(false);
   const cartBtnRef = useRef<HTMLButtonElement>(null);
   const [inCompare, setInCompare] = useState(false);
@@ -89,7 +97,7 @@ export default function ProductCard({
 
   const toggleWishlist = async () => {
     const token = localStorage.getItem("userToken");
-    if (!token) { window.location.href = "/account"; return; }
+    if (!token) { router.push("/account"); return; }
     setWishlistLoading(true);
     try {
       const res = await fetch("/api/user/wishlist", {
@@ -116,15 +124,17 @@ export default function ProductCard({
   };
 
   const stars = rating ?? 0;
+  const hasDiscount = typeof oldPrice === "number" && oldPrice > price;
+  const size = volume && volume > 0 ? `${volume.toLocaleString("ru-RU")} л` : weight && weight > 0 ? `${(weight < 1 ? weight * 1000 : weight).toLocaleString("ru-RU")} ${weight < 1 ? "г" : "кг"}` : "";
   const { editing: inlineEditing } = useInlineEdit();
 
   return (
-    <div className="bg-bg-white rounded-xl border border-border hover:border-primary/40 transition-colors p-3 flex flex-col group min-w-0">
+    <article className="group flex min-w-0 flex-col rounded-2xl border border-border bg-white p-2.5 transition hover:border-primary/40 hover:shadow-md sm:p-3">
       <div className="relative">
         <Link href={`/product/${slug}`} className="block">
-          <div className="relative aspect-square mb-2 sm:mb-3 bg-bg-light rounded-lg flex items-center justify-center overflow-hidden">
+          <div className="relative aspect-square mb-2 sm:mb-3 bg-linear-to-br from-bg-light to-blue-50 rounded-xl flex items-center justify-center overflow-hidden">
             {image ? (
-              <Image src={image} alt={name} fill className="object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
+              <Image src={image} alt={name} fill unoptimized={image.startsWith("http")} sizes="(max-width: 640px) 48vw, 260px" className="object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
             ) : (
               <div className="flex flex-col items-center justify-center text-text-light">
                 <svg className="w-10 h-10 sm:w-12 sm:h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -138,19 +148,19 @@ export default function ProductCard({
 
         {/* Badges */}
         <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 flex flex-col gap-1">
-          {oldPrice && (
+          {hasDiscount && oldPrice && (
             <span className="bg-danger text-white text-[10px] sm:text-xs font-bold px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md">
               -{Math.round(((oldPrice - price) / oldPrice) * 100)}%
             </span>
           )}
           {isNew && (
             <span className="bg-accent text-white text-[10px] sm:text-xs font-bold px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md">
-              NEW
+              Новинка
             </span>
           )}
           {isFeatured && !isNew && (
             <span className="bg-primary text-white text-[10px] sm:text-xs font-bold px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md">
-              HIT
+              Хит
             </span>
           )}
         </div>
@@ -185,6 +195,8 @@ export default function ProductCard({
           <h3 className="text-sm font-medium text-text-dark leading-snug mb-1 sm:mb-1.5 line-clamp-2 min-h-[2rem] sm:min-h-[2.5rem] hover:text-primary transition-colors overflow-hidden">{name}</h3>
         </Link>
       )}
+
+      {(brand || size) && <div className="mb-2 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-text-gray">{size && <span>{size}</span>}{brand && <span className="truncate">{brand}</span>}</div>}
 
       {/* Star rating */}
       {stars > 0 && (
@@ -230,7 +242,8 @@ export default function ProductCard({
             <span className="text-base sm:text-lg font-bold text-text-dark">{price.toLocaleString("ru-RU")} ₽</span>
           )}
         </div>
-        {oldPrice && (
+        <span className="mr-2 text-xs text-text-gray">за шт.</span>
+        {hasDiscount && oldPrice && (
           <span className="text-xs sm:text-sm text-text-light line-through">{oldPrice.toLocaleString("ru-RU")} ₽</span>
         )}
       </div>
@@ -264,6 +277,6 @@ export default function ProductCard({
           </Link>
         </div>
       </div>
-    </div>
+    </article>
   );
 }

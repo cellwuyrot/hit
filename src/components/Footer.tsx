@@ -34,6 +34,7 @@ export default function Footer() {
             />
             <ul className="space-y-1.5 sm:space-y-2 text-xs sm:text-sm text-white/75">
               <li><Link href="/catalog" className="hover:text-white transition-colors">Все категории</Link></li>
+              <li><Link href="/import" className="hover:text-white transition-colors">Импортные товары</Link></li>
               <li><Link href="/catalog/produkty-pitaniya" className="hover:text-white transition-colors">Продукты питания</Link></li>
               <li><Link href="/catalog/bytovaya-himiya" className="hover:text-white transition-colors">Бытовая химия</Link></li>
               <li><Link href="/catalog/elektronika" className="hover:text-white transition-colors">Электроника</Link></li>
@@ -54,6 +55,7 @@ export default function Footer() {
               <li><Link href="/presentation" className="hover:text-white transition-colors">Презентация</Link></li>
               <li><Link href="/wholesale" className="hover:text-white transition-colors">Оптовые продажи</Link></li>
               <li><Link href="/news" className="hover:text-white transition-colors">Новости</Link></li>
+              <li><Link href="/delivery" className="hover:text-white transition-colors">Доставка</Link></li>
               <li><Link href="/returns" className="hover:text-white transition-colors">Возврат и обмен</Link></li>
               <li><Link href="/privacy" className="hover:text-white transition-colors">Политика конфиденциальности</Link></li>
               <li><Link href="/account" className="hover:text-white transition-colors">Личный кабинет</Link></li>

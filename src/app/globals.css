@@ -286,5 +286,9 @@ input[type="range"]::-webkit-slider-thumb {
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button:not(:disabled), a { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
-.home-hero { background: #eee9df url('/hero-household.webp') 72% center / cover no-repeat; }
-@media(max-width:640px) { .home-hero { background-position: 68% center; } .home-hero::before { content:''; position:absolute; inset:0; background:linear-gradient(180deg,rgba(246,242,234,.96) 0%,rgba(246,242,234,.83) 44%,transparent 80%); } }
+
+@media (width < 48rem) {
+  body:has(.storefront-mobile-nav) { padding-bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
+  .storefront-mobile-nav { padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+  body:has(.storefront-mobile-nav) .storefront-chat { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+}

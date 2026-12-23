@@ -330,6 +330,10 @@ model CallbackRequest {
   id        String   @id @default(uuid())
   name      String
   phone     String
+  kind      String   @default("callback")
+  company   String   @default("")
+  subject   String   @default("")
+  comment   String   @default("")
   status    String   @default("new")
   createdAt DateTime @default(now())
 }

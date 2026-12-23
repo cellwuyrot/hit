@@ -127,7 +127,7 @@ export default function SupportChatWidget() {
   if (hidden || !enabled) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-3 print:hidden">
+    <div className="storefront-chat fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-3 print:hidden">
       {open && (
         <div className="w-[92vw] max-w-sm h-[70vh] max-h-[520px] bg-bg-white rounded-2xl shadow-2xl border border-border flex flex-col overflow-hidden animate-[fadeIn_.15s_ease]">
           {/* Шапка */}
