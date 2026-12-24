@@ -609,8 +609,13 @@ export default function AdminPage() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productFetch, setProductFetch] = useState<{ loading: boolean; error: string }>({ loading: true, error: "" });
+  const dataRequest = useRef(0);
   const [slides, setSlides] = useState<SliderImage[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
+  const [newsLoadError, setNewsLoadError] = useState("");
+  const [newsActionError, setNewsActionError] = useState("");
+  const [newsSaving, setNewsSaving] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
 
@@ -675,26 +680,52 @@ export default function AdminPage() {
 
   const fetchData = useCallback(async () => {
     if (!token) return;
-    const [catRes, prodRes, slideRes, newsRes, ordersRes, pagesRes] = await Promise.all([
-      fetch("/api/admin/categories", { headers: hdrs() }),
-      fetch("/api/admin/products", { headers: hdrs() }),
-      fetch("/api/admin/slider", { headers: hdrs() }),
-      fetch("/api/admin/news", { headers: hdrs() }),
-      fetch("/api/admin/orders", { headers: hdrs() }),
-      fetch("/api/admin/pages", { headers: hdrs() }),
-    ]);
-    if (catRes.ok) setCategories(await catRes.json());
-    if (prodRes.ok) setProducts(await prodRes.json());
-    if (slideRes.ok) setSlides(await slideRes.json());
-    if (newsRes.ok) setNews(await newsRes.json());
-    if (ordersRes.ok) setOrders(await ordersRes.json());
-    setOverviewLoaded(prodRes.ok && ordersRes.ok);
-    if (pagesRes.ok) {
-      const pages: SitePage[] = await pagesRes.json();
-      const map: Record<string, SitePage> = {};
-      for (const p of pages) map[p.slug] = p;
-      setSitePages(map);
+    const requestId = ++dataRequest.current;
+    setProductFetch({ loading: true, error: "" });
+
+    async function readList<T>(path: string): Promise<T[]> {
+      const response = await fetch(`/api/admin/${path}`, { headers: hdrs(), cache: "no-store" }).catch(() => {
+        throw new Error("Соединение с сервером прервалось. Повторите загрузку.");
+      });
+      if (response.status === 401 || response.status === 403) throw new Error("Сессия истекла или доступ ограничен. Войдите в админку снова.");
+      if (!response.ok) throw new Error(`Сервер вернул HTTP ${response.status}.`);
+      try {
+        const list: unknown = await response.json();
+        if (Array.isArray(list)) return list;
+      } catch {
+        // Ответ может быть оборван на стороне прокси до получения всего JSON.
+      }
+      throw new Error("Не удалось прочитать полный ответ сервера.");
     }
+
+    const [catRes, prodRes, slideRes, newsRes, ordersRes, pagesRes] = await Promise.allSettled([
+      readList<Category>("categories"),
+      readList<Product>("products"),
+      readList<SliderImage>("slider"),
+      readList<NewsItem>("news"),
+      readList<Order>("orders"),
+      readList<SitePage>("pages"),
+    ]);
+    if (requestId !== dataRequest.current) return;
+
+    if (catRes.status === "fulfilled") setCategories(catRes.value);
+    if (prodRes.status === "fulfilled") {
+      setProducts(prodRes.value);
+      setProductFetch({ loading: false, error: "" });
+    } else {
+      const error = prodRes.reason instanceof Error ? prodRes.reason.message : "Проверьте соединение и повторите попытку.";
+      setProductFetch({ loading: false, error });
+    }
+    if (slideRes.status === "fulfilled") setSlides(slideRes.value);
+    if (newsRes.status === "fulfilled") {
+      setNews(newsRes.value);
+      setNewsLoadError("");
+    } else {
+      setNewsLoadError(newsRes.reason instanceof Error ? newsRes.reason.message : "Не удалось загрузить новости.");
+    }
+    if (ordersRes.status === "fulfilled") setOrders(ordersRes.value);
+    setOverviewLoaded(prodRes.status === "fulfilled" && ordersRes.status === "fulfilled");
+    if (pagesRes.status === "fulfilled") setSitePages(Object.fromEntries(pagesRes.value.map((page) => [page.slug, page])));
   }, [token, hdrs]);
 
   useEffect(() => {
@@ -743,7 +774,7 @@ export default function AdminPage() {
     }
   };
 
-  const logout = () => { setToken(""); localStorage.removeItem("admin_token"); };
+  const logout = () => { dataRequest.current++; setProducts([]); setProductFetch({ loading: true, error: "" }); setToken(""); localStorage.removeItem("admin_token"); };
 
   // Category CRUD
   const uploadCatIcon = async (file: File) => {
@@ -1312,17 +1343,49 @@ export default function AdminPage() {
   // News CRUD
   const saveNews = async (e: React.FormEvent) => {
     e.preventDefault();
-    const method = editingNews ? "PUT" : "POST";
-    const body = editingNews ? { id: editingNews.id, ...newsForm } : newsForm;
-    await fetch("/api/admin/news", { method, headers: hdrs(), body: JSON.stringify(body) });
-    setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false });
-    setEditingNews(null); fetchData();
+    if (newsSaving) return;
+    setNewsSaving(true);
+    setNewsActionError("");
+    try {
+      const response = await fetch("/api/admin/news", {
+        method: editingNews ? "PUT" : "POST",
+        headers: hdrs(),
+        body: JSON.stringify(editingNews ? { id: editingNews.id, ...newsForm } : newsForm),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.id) throw new Error(result?.error || "Не удалось подтвердить сохранение новости.");
+      setNews((items) => items.some((item) => item.id === result.id)
+        ? items.map((item) => item.id === result.id ? result : item)
+        : [result, ...items]);
+      setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false });
+      setEditingNews(null);
+    } catch (error) {
+      setNewsActionError(error instanceof Error ? error.message : "Не удалось сохранить новость.");
+    } finally {
+      setNewsSaving(false);
+    }
   };
 
   const deleteNews = async (id: string) => {
-    if (!confirm("Удалить новость?")) return;
-    await fetch("/api/admin/news", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
-    fetchData();
+    if (newsSaving || !confirm("Удалить новость?")) return;
+    setNewsSaving(true);
+    setNewsActionError("");
+    try {
+      const response = await fetch("/api/admin/news", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Не удалось удалить новость.");
+      }
+      setNews((items) => items.filter((item) => item.id !== id));
+      if (editingNews?.id === id) {
+        setEditingNews(null);
+        setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false });
+      }
+    } catch (error) {
+      setNewsActionError(error instanceof Error ? error.message : "Не удалось удалить новость.");
+    } finally {
+      setNewsSaving(false);
+    }
   };
 
   // Order status update
@@ -1480,7 +1543,7 @@ export default function AdminPage() {
                       </button>
                     </>
                   )}
-                  <button onClick={() => bulkSetStock(500)} className="flex min-h-10 items-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-white transition-colors hover:bg-primary-dark" title="Установить остаток 500 на все товары">
+                  <button onClick={() => bulkSetStock(500)} disabled={productFetch.loading || Boolean(productFetch.error) || products.length === 0} className="flex min-h-10 items-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-white transition-colors hover:bg-primary-dark" title="Установить остаток 500 на все товары">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
                     Поставить всем по 500
                   </button>
@@ -1513,7 +1576,16 @@ export default function AdminPage() {
                   Скрыть отсутствующие (0 шт)
                 </label>
               </div>
-              {filteredProducts.length === 0 ? <p className="text-text-gray text-sm">Товаров не найдено</p> : (
+              {productFetch.loading && products.length === 0 && <p role="status" className="text-sm text-text-gray">Загружаем товары…</p>}
+              {productFetch.error && (
+                <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-danger">
+                  <p>Не удалось загрузить товары. {productFetch.error}</p>
+                  <button type="button" onClick={() => { void fetchData(); }} className="font-semibold underline">Повторить загрузку</button>
+                </div>
+              )}
+              {filteredProducts.length === 0 ? (
+                !productFetch.loading && !productFetch.error && <p className="text-sm text-text-gray">{products.length ? "По выбранным фильтрам товаров нет." : "Каталог пока пуст."}</p>
+              ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="border-b border-border">
@@ -2089,14 +2161,17 @@ export default function AdminPage() {
                   <input type="checkbox" checked={newsForm.published} onChange={(e) => setNewsForm({ ...newsForm, published: e.target.checked })} className="accent-primary" /> Опубликовать
                 </label>
                 <div className="flex gap-2">
-                  <button type="submit" className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg">{editingNews ? "Сохранить" : "Создать"}</button>
+                  <button type="submit" disabled={newsSaving} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-60">{newsSaving ? "Сохраняем…" : editingNews ? "Сохранить" : "Создать"}</button>
                   {editingNews && <button type="button" onClick={() => { setEditingNews(null); setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
                 </div>
               </form>
             </div>
             <div className="lg:col-span-2 bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-4">Все новости ({news.length})</h2>
-              {news.length === 0 ? <p className="text-text-gray text-sm">Новостей пока нет</p> : (
+              <Link href="/news" className="mb-4 inline-block text-sm font-medium text-primary hover:underline">Открыть новости на сайте</Link>
+              {newsLoadError && <p role="alert" className="mb-3 text-sm text-danger">{newsLoadError} <button type="button" onClick={() => { void fetchData(); }} className="underline">Повторить загрузку</button></p>}
+              {newsActionError && <p role="alert" className="mb-3 text-sm text-danger">{newsActionError}</p>}
+              {news.length === 0 ? (!newsLoadError && <p className="text-text-gray text-sm">Новостей пока нет</p>) : (
                 <div className="space-y-3">
                   {news.map((item) => (
                     <div key={item.id} className="flex items-center justify-between p-3 bg-bg-light rounded-lg">
@@ -2110,7 +2185,8 @@ export default function AdminPage() {
                       </div>
                       <div className="flex gap-2 flex-shrink-0 ml-4">
                         <button onClick={() => { setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); }} className="text-primary hover:underline text-sm">Изменить</button>
-                        <button onClick={() => deleteNews(item.id)} className="text-danger hover:underline text-sm">Удалить</button>
+                        {item.published && <Link href={`/news/${item.slug}`} className="text-primary hover:underline text-sm">Открыть</Link>}
+                        <button disabled={newsSaving} onClick={() => deleteNews(item.id)} className="text-danger hover:underline text-sm">Удалить</button>
                       </div>
                     </div>
                   ))}
