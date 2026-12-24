@@ -309,6 +309,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
           <div className="md:hidden mt-3 pb-2 border-t border-border pt-3 animate-fade-in">
             <nav className="mt-3 flex flex-col">
               <Link href={catalogHref} className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Каталог</Link>
+              <Link href="/news" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Новости</Link>
               <Link href="/delivery" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Доставка</Link>
               <Link href="/about" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>О компании</Link>
               <Link href="/contacts" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Контакты</Link>
@@ -328,6 +329,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
         <div className="max-w-7xl mx-auto px-4">
           <ul className="flex items-center gap-4 lg:gap-6 text-sm py-3">
             <li><Link href={catalogHref} className="text-text-dark hover:text-primary font-medium transition-colors">Каталог</Link></li>
+            <li><Link href="/news" className="text-text-gray hover:text-primary transition-colors">Новости</Link></li>
             <li><Link href="/delivery" className="text-text-gray hover:text-primary transition-colors">Доставка</Link></li>
             <li><Link href="/about" className="text-text-gray hover:text-primary transition-colors">О компании</Link></li>
             <li><Link href="/contacts" className="text-text-gray hover:text-primary transition-colors">Контакты</Link></li>

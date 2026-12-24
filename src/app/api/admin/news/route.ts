@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
 import { slugify } from "@/lib/slugify";
@@ -32,7 +33,9 @@ export async function POST(request: Request) {
   const news = await prisma.news.create({
     data: { title, slug, excerpt: excerpt || "", content: content || "", image: image || "", type: type || "article", published: published ?? false },
   });
-  return Response.json(news);
+  revalidatePath("/news");
+  revalidatePath(`/news/${news.slug}`);
+  return Response.json(news, { status: 201 });
 }
 
 export async function PUT(request: Request) {
@@ -44,12 +47,16 @@ export async function PUT(request: Request) {
     where: { id },
     data: { title, excerpt, content, image, published, type },
   });
+  revalidatePath("/news");
+  revalidatePath(`/news/${news.slug}`);
   return Response.json(news);
 }
 
 export async function DELETE(request: Request) {
   if (!checkAdmin(request)) return Response.json({ error: "Нет доступа" }, { status: 401 });
   const { id } = await request.json();
-  await prisma.news.delete({ where: { id } });
+  const news = await prisma.news.delete({ where: { id } });
+  revalidatePath("/news");
+  revalidatePath(`/news/${news.slug}`);
   return Response.json({ ok: true });
 }
