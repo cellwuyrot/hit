@@ -10,6 +10,13 @@ const MIME_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
+function unavailable(status: 403 | 404) {
+  return new Response(status === 403 ? "Forbidden" : "Not found", {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ path: string[] }> }
@@ -19,14 +26,14 @@ export async function GET(
 
   const ext = path.extname(fileName).toLowerCase();
   if (!MIME_TYPES[ext]) {
-    return new Response("Not found", { status: 404 });
+    return unavailable(404);
   }
 
   // Защита от выхода за пределы каталога загрузок (../../).
   const baseDir = path.join(process.cwd(), "public", "uploads");
   const filePath = path.resolve(baseDir, fileName);
   if (filePath !== baseDir && !filePath.startsWith(baseDir + path.sep)) {
-    return new Response("Forbidden", { status: 403 });
+    return unavailable(403);
   }
 
   try {
@@ -39,6 +46,6 @@ export async function GET(
       },
     });
   } catch {
-    return new Response("Not found", { status: 404 });
+    return unavailable(404);
   }
 }

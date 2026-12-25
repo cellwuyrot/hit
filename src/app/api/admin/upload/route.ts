@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
@@ -14,9 +15,9 @@ export async function POST(request: Request) {
 
   try {
     const formData = await request.formData();
-    const file = formData.get("file") as File | null;
+    const file = formData.get("file");
 
-    if (!file) return Response.json({ error: "Файл не выбран" }, { status: 400 });
+    if (!(file instanceof File)) return Response.json({ error: "Файл не выбран" }, { status: 400 });
 
     if (file.size > 10 * 1024 * 1024) {
       return Response.json({ error: "Максимальный размер файла: 10 МБ" }, { status: 400 });
@@ -34,11 +35,11 @@ export async function POST(request: Request) {
       ext === ".gif" ? ["GIF87a", "GIF89a"].includes(buffer.subarray(0, 6).toString("ascii")) :
       ext === ".webp" ? buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP" : false;
     if (!valid) return Response.json({ error: "Содержимое файла не соответствует формату изображения" }, { status: 400 });
-    const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+    const fileName = `${randomUUID()}${ext}`;
     const uploadDir = path.join(process.cwd(), "public", "uploads");
 
     await mkdir(uploadDir, { recursive: true });
-    await writeFile(path.join(uploadDir, fileName), buffer);
+    await writeFile(path.join(uploadDir, fileName), buffer, { flag: "wx" });
 
     return Response.json({ url: `/api/uploads/${fileName}` });
   } catch (err) {

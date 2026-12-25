@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import StorefrontImage from "./StorefrontImage";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef, startTransition } from "react";
@@ -134,7 +134,7 @@ export default function ProductCard({
         <Link href={`/product/${slug}`} className="block">
           <div className="relative aspect-square mb-2 sm:mb-3 bg-linear-to-br from-bg-light to-blue-50 rounded-xl flex items-center justify-center overflow-hidden">
             {image ? (
-              <Image src={image} alt={name} fill unoptimized={image.startsWith("http")} sizes="(max-width: 640px) 48vw, 260px" className="object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
+              <StorefrontImage src={image} alt={name} sizes="(max-width: 640px) 48vw, 260px" className="object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
             ) : (
               <div className="flex flex-col items-center justify-center text-text-light">
                 <svg className="w-10 h-10 sm:w-12 sm:h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">

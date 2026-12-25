@@ -1,3 +1,4 @@
+import StorefrontImage from "@/components/StorefrontImage";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Breadcrumbs from "@/components/Breadcrumbs";
@@ -107,9 +108,8 @@ export default async function NewsDetailPage({ params }: PageProps) {
           ]} />
           <article className="bg-bg-white rounded-xl border border-border p-8">
             {news.image && (
-              <div className="w-full h-64 bg-bg-light rounded-lg mb-6 overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={news.image} alt={news.title} className="w-full h-full object-cover" />
+              <div className="relative w-full h-64 bg-bg-light rounded-lg mb-6 overflow-hidden">
+                <StorefrontImage unoptimized src={news.image} alt={news.title} className="w-full h-full object-cover" />
               </div>
             )}
             <InlineNewsTitle id={news.id} title={news.title} />

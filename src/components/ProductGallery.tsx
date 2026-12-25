@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import Image from "next/image";
+import StorefrontImage from "./StorefrontImage";
 
 interface ProductGalleryProps {
   images: string[];
@@ -47,10 +47,9 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
           onMouseLeave={() => setZoomed(false)}
           onMouseMove={handleMouseMove}
         >
-          <Image
-            src={images[selected]} unoptimized={/^https?:/.test(images[selected])}
+          <StorefrontImage
+            src={images[selected]}
             alt={name}
-            fill
             className="object-contain p-4 transition-transform duration-300"
             style={zoomed ? { transform: `scale(2)`, transformOrigin: `${zoomPos.x}% ${zoomPos.y}%` } : undefined}
           />
@@ -73,7 +72,7 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
                 onClick={() => setSelected(i)}
                 className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-lg border-2 overflow-hidden transition-all ${selected === i ? "border-primary shadow-md" : "border-border hover:border-primary/50"}`}
               >
-                <Image src={img} unoptimized={/^https?:/.test(img)} alt={`${name} ${i + 1}`} fill className="object-cover" />
+                <StorefrontImage src={img} alt={`${name} ${i + 1}`} className="object-cover" />
               </button>
             ))}
           </div>
@@ -117,7 +116,7 @@ export default function ProductGallery({ images, name, discount }: ProductGaller
           )}
 
           <div className="relative w-full h-full max-w-4xl max-h-[80vh] m-8" onClick={(e) => e.stopPropagation()}>
-            <Image src={images[selected]} unoptimized={/^https?:/.test(images[selected])} alt={name} fill className="object-contain" />
+            <StorefrontImage src={images[selected]} alt={name} className="object-contain" />
           </div>
 
           {images.length > 1 && (

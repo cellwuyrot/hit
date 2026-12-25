@@ -1,3 +1,4 @@
+import StorefrontImage from "@/components/StorefrontImage";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
@@ -53,9 +54,8 @@ export default async function NewsPage(props: { searchParams: Promise<{ type?: s
                 className="block bg-bg-white rounded-xl border border-border p-4 sm:p-6 hover:shadow-lg hover:border-primary/30 transition-all">
                 <div className="flex gap-4">
                   {item.image && (
-                    <div className="w-20 h-20 sm:w-24 sm:h-24 bg-bg-light rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.image} alt={item.title} className="w-full h-full object-cover" />
+                    <div className="relative w-20 h-20 sm:w-24 sm:h-24 bg-bg-light rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
+                      <StorefrontImage unoptimized src={item.image} alt={item.title} className="w-full h-full object-cover" />
                     </div>
                   )}
                   <div className="flex-1">

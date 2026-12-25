@@ -616,6 +616,9 @@ export default function AdminPage() {
   const [newsLoadError, setNewsLoadError] = useState("");
   const [newsActionError, setNewsActionError] = useState("");
   const [newsSaving, setNewsSaving] = useState(false);
+  const [newsUploading, setNewsUploading] = useState(false);
+  const [newsImageError, setNewsImageError] = useState("");
+  const newsUploadPending = useRef(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
 
@@ -1341,9 +1344,46 @@ export default function AdminPage() {
   };
 
   // News CRUD
+  const uploadNewsImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || newsUploadPending.current || newsSaving) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      setNewsImageError("Максимальный размер файла — 10 МБ.");
+      return;
+    }
+
+    newsUploadPending.current = true;
+    setNewsUploading(true);
+    setNewsImageError("");
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/admin/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || typeof result?.url !== "string" || !result.url.startsWith("/api/uploads/")) {
+        throw new Error(result?.error || (response.status === 413
+          ? "Сервер отклонил файл из-за размера. Выберите изображение меньшего размера."
+          : "Не удалось загрузить изображение."));
+      }
+      setNewsForm((draft) => ({ ...draft, image: result.url }));
+    } catch (error) {
+      setNewsImageError(error instanceof Error ? error.message : "Не удалось загрузить изображение.");
+    } finally {
+      newsUploadPending.current = false;
+      setNewsUploading(false);
+    }
+  };
+
   const saveNews = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newsSaving) return;
+    if (newsSaving || newsUploadPending.current || newsImageError) return;
     setNewsSaving(true);
     setNewsActionError("");
     try {
@@ -1367,7 +1407,7 @@ export default function AdminPage() {
   };
 
   const deleteNews = async (id: string) => {
-    if (newsSaving || !confirm("Удалить новость?")) return;
+    if (newsSaving || newsUploadPending.current || !confirm("Удалить новость?")) return;
     setNewsSaving(true);
     setNewsActionError("");
     try {
@@ -1379,6 +1419,7 @@ export default function AdminPage() {
       setNews((items) => items.filter((item) => item.id !== id));
       if (editingNews?.id === id) {
         setEditingNews(null);
+        setNewsImageError("");
         setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false });
       }
     } catch (error) {
@@ -2111,29 +2152,26 @@ export default function AdminPage() {
                 <div>
                   <label className="text-xs text-text-gray mb-1 block">Изображение</label>
                   <div className="flex gap-2">
-                    <input type="text" placeholder="URL изображения" value={newsForm.image} onChange={(e) => setNewsForm({ ...newsForm, image: e.target.value })}
+                    <input type="text" placeholder="URL изображения" value={newsForm.image} disabled={newsUploading || newsSaving} onChange={(e) => { setNewsImageError(""); setNewsForm({ ...newsForm, image: e.target.value }); }}
                       className="flex-1 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
-                    <label className={`px-3 py-2 border border-border rounded-lg text-sm cursor-pointer transition-colors flex items-center gap-1 ${uploadingImage === "news" ? "bg-primary/10 text-primary border-primary" : "bg-bg-light text-text-gray hover:text-primary"}`}>
-                      {uploadingImage === "news" ? (
+                    <label className={`px-3 py-2 border border-border rounded-lg text-sm cursor-pointer transition-colors flex items-center gap-1 ${newsUploading ? "bg-primary/10 text-primary border-primary" : "bg-bg-light text-text-gray hover:text-primary"}`}>
+                      {newsUploading ? (
                         <><svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg> ...</>
                       ) : (
                         <><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg> Файл</>
                       )}
-                      <input type="file" accept=".jpg,.jpeg,.png,.webp,.svg" className="hidden" disabled={uploadingImage === "news"} onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        if (file.size > 10 * 1024 * 1024) { alert("Макс. 10 МБ"); e.target.value = ""; return; }
-                        setUploadingImage("news");
-                        try {
-                          const fd = new FormData(); fd.append("file", file);
-                          const res = await fetch("/api/admin/upload", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd });
-                          if (res.ok) { const data = await res.json(); setNewsForm((prev) => ({ ...prev, image: data.url })); }
-                          else { alert("Ошибка загрузки"); }
-                        } catch { alert("Ошибка соединения"); }
-                        finally { setUploadingImage(null); e.target.value = ""; }
-                      }} />
+                      <input type="file" accept=".jpg,.jpeg,.png,.gif,.webp" className="sr-only" aria-label="Загрузить изображение новости" disabled={newsUploading || newsSaving} onChange={uploadNewsImage} />
                     </label>
                   </div>
+                  {newsUploading && <p role="status" className="mt-2 text-xs text-text-gray">Загружаем изображение…</p>}
+                  {newsImageError && (
+                    <div className="mt-2 text-sm text-danger">
+                      <p role="alert">{newsImageError}</p>
+                      <button type="button" className="underline" onClick={() => setNewsImageError("")}>
+                        {newsForm.image ? "Оставить текущее изображение" : "Продолжить без изображения"}
+                      </button>
+                    </div>
+                  )}
                   {newsForm.image && (
                     <div className="mt-2 w-20 h-14 rounded overflow-hidden border border-border">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2161,8 +2199,8 @@ export default function AdminPage() {
                   <input type="checkbox" checked={newsForm.published} onChange={(e) => setNewsForm({ ...newsForm, published: e.target.checked })} className="accent-primary" /> Опубликовать
                 </label>
                 <div className="flex gap-2">
-                  <button type="submit" disabled={newsSaving} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-60">{newsSaving ? "Сохраняем…" : editingNews ? "Сохранить" : "Создать"}</button>
-                  {editingNews && <button type="button" onClick={() => { setEditingNews(null); setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
+                  <button type="submit" disabled={newsSaving || newsUploading || !!newsImageError} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-60">{newsSaving ? "Сохраняем…" : editingNews ? "Сохранить" : "Создать"}</button>
+                  {editingNews && <button type="button" disabled={newsUploading || newsSaving} onClick={() => { setNewsImageError(""); setEditingNews(null); setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
                 </div>
               </form>
             </div>
@@ -2184,9 +2222,9 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="flex gap-2 flex-shrink-0 ml-4">
-                        <button onClick={() => { setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); }} className="text-primary hover:underline text-sm">Изменить</button>
+                        <button disabled={newsUploading || newsSaving} onClick={() => { setNewsImageError(""); setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); }} className="text-primary hover:underline text-sm">Изменить</button>
                         {item.published && <Link href={`/news/${item.slug}`} className="text-primary hover:underline text-sm">Открыть</Link>}
-                        <button disabled={newsSaving} onClick={() => deleteNews(item.id)} className="text-danger hover:underline text-sm">Удалить</button>
+                        <button disabled={newsSaving || newsUploading} onClick={() => deleteNews(item.id)} className="text-danger hover:underline text-sm">Удалить</button>
                       </div>
                     </div>
                   ))}

@@ -12,37 +12,32 @@ const nextConfig: NextConfig = {
   compress: true,
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
+  rewrites: async () => [{ source: "/uploads/:path*", destination: "/api/uploads/:path*" }],
   headers: async () => [
     {
       source: "/(.*)",
       headers: securityHeaders,
     },
     {
-      source: "/api/uploads/:path*",
-      headers: [
-        { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
-      ],
-    },
-    {
-      source: "/:path*.png",
+      source: "/:path((?!(?:api/)?uploads/).*)\\.png",
       headers: [
         { key: "Cache-Control", value: "public, max-age=2592000" },
       ],
     },
     {
-      source: "/:path*.jpg",
+      source: "/:path((?!(?:api/)?uploads/).*)\\.jpg",
       headers: [
         { key: "Cache-Control", value: "public, max-age=2592000" },
       ],
     },
     {
-      source: "/:path*.webp",
+      source: "/:path((?!(?:api/)?uploads/).*)\\.webp",
       headers: [
         { key: "Cache-Control", value: "public, max-age=2592000" },
       ],
     },
     {
-      source: "/:path*.svg",
+      source: "/:path((?!(?:api/)?uploads/).*)\\.svg",
       headers: [
         { key: "Cache-Control", value: "public, max-age=2592000" },
       ],

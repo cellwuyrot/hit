@@ -2,7 +2,7 @@
 
 import { useState, useEffect, startTransition } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import StorefrontImage from "./StorefrontImage";
 import { usePathname } from "next/navigation";
 
 interface Product {
@@ -82,7 +82,7 @@ export default function RecommendationPopup() {
         <Link href={`/product/${product.slug}`} onClick={close} className="flex gap-3 p-3 group">
           <div className="relative w-16 h-16 sm:w-20 sm:h-20 bg-gray-50 rounded-lg flex-shrink-0 overflow-hidden">
             {product.image ? (
-              <Image src={product.image} alt={product.name} fill className="object-contain p-1" />
+              <StorefrontImage src={product.image} alt={product.name} className="object-contain p-1" />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-gray-300 text-xl">📦</div>
             )}
