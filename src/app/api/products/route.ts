@@ -98,17 +98,18 @@ export async function GET(request: NextRequest) {
   } else if (sort === "popular") {
     // Popularity = number of tracked views of the product page (/product/<slug>)
     // recorded in the PageView analytics table. More clicks -> higher position.
-    const paths = rawProducts.map((p) => `/product/${p.slug}`);
-    const viewRows = paths.length
-      ? await prisma.pageView.groupBy({
-          by: ["path"],
-          where: { path: { in: paths } },
-          _count: { path: true },
-        })
-      : [];
-    const viewMap = new Map(
-      viewRows.map((row) => [row.path.replace(/^\/product\//, ""), row._count.path])
-    );
+    const viewMap = new Map<string, number>();
+    // Keep each query below SQLite's parameter limit, including on larger catalogs.
+    const batchSize = 400;
+    for (let offset = 0; offset < rawProducts.length; offset += batchSize) {
+      const paths = rawProducts.slice(offset, offset + batchSize).map(product => `/product/${product.slug}`);
+      const rows = await prisma.pageView.groupBy({
+        by: ["path"],
+        where: { path: { in: paths } },
+        _count: { path: true },
+      });
+      for (const row of rows) viewMap.set(row.path.slice("/product/".length), row._count.path);
+    }
     products = [...rawProducts].sort((a, b) => {
       const va = viewMap.get(a.slug) ?? 0;
       const vb = viewMap.get(b.slug) ?? 0;

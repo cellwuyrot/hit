@@ -7,6 +7,7 @@ import { signToken } from "../src/lib/auth";
 import { POST as importPOST, PUT as importUpload } from "../src/app/api/admin/import/route";
 import { DELETE as categoryDELETE, PUT as categoryPUT } from "../src/app/api/admin/categories/route";
 import { DELETE as productDELETE, PUT as productPUT } from "../src/app/api/admin/products/route";
+import { GET as listProducts } from "../src/app/api/products/route";
 import { DELETE as clientDELETE } from "../src/app/api/admin/clients/route";
 import { POST as register } from "../src/app/api/user/auth/route";
 import { POST as verify } from "../src/app/api/user/verify/route";
@@ -44,9 +45,21 @@ test("После пяти ошибок код блокируется", async () 
   for (let i=0; i<5; i++) assert.equal((await verify(req({ action: "verify-code", email, password: "pass123", code: "111111" }, "POST", false))).status, 400);
   assert.equal((await verify(req({ action: "verify-code", email, password: "pass123", code: "222222" }, "POST", false))).status, 400);
 });
-test("Непустая категория и товар защищены от удаления; переименование сохраняет URL", async () => {
+test("Непустая категория и товар из заказа защищены; свободный товар можно удалить", async () => {
   assert.equal((await categoryDELETE(req({ id: categoryId }, "DELETE"))).status, 409);
-  assert.equal((await productDELETE(req({ id: productId }, "DELETE"))).status, 409);
+  const order = await prisma.order.create({
+    data: { total: 100, items: { create: { productId, quantity: 1, price: 100 } } },
+  });
+  try {
+    assert.equal((await productDELETE(req({ id: productId }, "DELETE"))).status, 409);
+  } finally {
+    await prisma.order.delete({ where: { id: order.id } });
+  }
+  const disposable = await prisma.product.create({
+    data: { name: "Товар для удаления", slug: "disposable-review-product", price: 10, categoryId },
+  });
+  assert.equal((await productDELETE(req({ id: disposable.id }, "DELETE"))).status, 200);
+  assert.equal(await prisma.product.findUnique({ where: { id: disposable.id } }), null);
   assert.equal((await categoryPUT(req({ id: categoryId, name: "Напитки", parentId: null }, "PUT"))).status, 200);
   assert.equal((await prisma.category.findUniqueOrThrow({ where: { id: categoryId } })).slug, "coffee");
   assert.ok(await prisma.product.findUnique({ where: { id: productId } }));
@@ -55,6 +68,26 @@ test("Популярный товар не сбрасывает упаковку
   assert.equal((await productPUT(req({ id: productId, featuredOnly: true, isFeatured: true }, "PUT"))).status, 200);
   const p = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
   assert.equal(p.packSize, 4); assert.equal(p.tags, "тест"); assert.equal(p.isWholesale, true); assert.equal(p.isImported, true); assert.equal(p.expirationDate, "2027");
+});
+test("Сортировка по просмотрам работает на каталоге больше лимита параметров SQLite", async () => {
+  const prefix = "popularity-fixture-";
+  await prisma.product.createMany({
+    data: Array.from({ length: 1_050 }, (_, index) => ({
+      categoryId, name: `Проверочный товар ${index}`, slug: `${prefix}${index}`, price: 10,
+    })),
+  });
+  const path = `/product/${prefix}1049`;
+  try {
+    await prisma.pageView.create({ data: { path, date: "2026-01-01", visitorId: "popularity-fixture" } });
+    const response = await listProducts(new NextRequest("http://localhost/api/products"));
+    assert.equal(response.status, 200);
+    const products = await response.json() as { slug: string }[];
+    assert.ok(products.length > 1_050);
+    assert.equal(products[0].slug, `${prefix}1049`);
+  } finally {
+    await prisma.pageView.deleteMany({ where: { path } });
+    await prisma.product.deleteMany({ where: { slug: { startsWith: prefix } } });
+  }
 });
 test("Импорт без остатка сохраняет остаток; неизвестная категория отменяет все строки", async () => {
   let r = await importPOST(req({ products: [{ name: "Товар", code: "SKU1", price: "120" }] }));

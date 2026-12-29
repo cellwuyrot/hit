@@ -15,6 +15,7 @@ test('Директ: доступ только администратору, пр
   expect((await request.get('/api/admin/direct-report?id=123')).status()).toBe(401);
   await page.goto('/admin');await page.getByPlaceholder('Логин',{exact:true}).fill('e2e-admin');await page.getByPlaceholder('Пароль',{exact:true}).fill('e2e-password');
   await page.getByRole('button',{name:'Войти',exact:true}).click();await page.getByRole('button',{name:'Сайт и продвижение',exact:true}).click();
+  await page.getByRole('button',{name:'Рекламные кампании',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Отчёт Яндекс Директа'})).toBeVisible();
   await page.getByLabel('ID кампании Директа').fill('abc');await page.getByRole('button',{name:'Получить отчёт'}).click();
   await expect(page.locator('p[role=alert]')).toContainText('числовой ID');

@@ -7,6 +7,9 @@ import Image from "next/image";
 import { useLiveMessages } from "@/components/useLiveMessages";
 import AdminOrderNote from "@/components/AdminOrderNote";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
+import NewsEditorPreview from "@/components/NewsEditorPreview";
+import AdminMailPanel from "@/components/AdminMailPanel";
+import StorefrontPanel from "@/components/StorefrontPanel";
 import CampaignsPanel from "@/components/CampaignsPanel";
 import { extractYouTubeId } from "@/lib/youtube";
 import { slugify } from "@/lib/slugify";
@@ -145,7 +148,7 @@ function productImageNameKeys(value: string, isFileName = false): string[] {
   return [...new Set([compact(title), compact(slugify(title))].filter(Boolean))];
 }
 
-type TabType = "campaigns" | "overview" | "analytics" | "categories" | "products" | "popular" | "slider" | "presentation" | "news" | "orders" | "chats" | "reviews" | "videos" | "callbacks" | "clients" | "synonyms" | "settings" | "site-editor" | "company";
+type TabType = "mail" | "storefront" | "campaigns" | "overview" | "analytics" | "categories" | "products" | "popular" | "slider" | "presentation" | "news" | "orders" | "chats" | "reviews" | "videos" | "callbacks" | "clients" | "synonyms" | "settings" | "site-editor" | "company";
 
 interface CallbackItem {
   id: string;
@@ -616,6 +619,11 @@ export default function AdminPage() {
   const [newsLoadError, setNewsLoadError] = useState("");
   const [newsActionError, setNewsActionError] = useState("");
   const [newsSaving, setNewsSaving] = useState(false);
+  const [newsNotice, setNewsNotice] = useState("");
+  const [newsQuery, setNewsQuery] = useState("");
+  const [newsFilter, setNewsFilter] = useState("all");
+  const [newsLimit, setNewsLimit] = useState(12);
+  const newsTitleInput = useRef<HTMLInputElement>(null);
   const [newsUploading, setNewsUploading] = useState(false);
   const [newsImageError, setNewsImageError] = useState("");
   const newsUploadPending = useRef(false);
@@ -837,14 +845,28 @@ export default function AdminPage() {
     setEditingProd(null); fetchData();
   };
 
+  const removeProducts = async (ids: string[]) => {
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "DELETE", headers: hdrs(), body: JSON.stringify({ ids }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.deleted) {
+        alert(result?.error || "Не удалось удалить товары. Обновите список и повторите попытку.");
+        return;
+      }
+      setSelectedProducts((previous) => new Set([...previous].filter((id) => !ids.includes(id))));
+      setProdPage(1);
+      void fetchData();
+    } catch {
+      alert("Не удалось подтвердить удаление. Обновите список и проверьте результат.");
+    }
+  };
+
   const deleteProduct = async (id: string) => {
     const product = products.find((item) => item.id === id);
     if (!confirm(`Удалить «${product?.name ?? "товар"}» из каталога? Это действие нельзя отменить.`)) return;
-    const res = await fetch("/api/admin/products", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
-    if (!res.ok) { alert((await res.json()).error || "Не удалось удалить товар"); return; }
-    setSelectedProducts((prev) => { const next = new Set(prev); next.delete(id); return next; });
-    setProdPage(1);
-    fetchData();
+    await removeProducts([id]);
   };
 
   const toggleProductSelection = (id: string) => {
@@ -873,15 +895,7 @@ export default function AdminPage() {
   const bulkDeleteProducts = async () => {
     if (selectedProducts.size === 0) return;
     if (!confirm(`Удалить выбранные товары (${selectedProducts.size})? Это действие нельзя отменить.`)) return;
-    const res = await fetch("/api/admin/products", {
-      method: "DELETE",
-      headers: hdrs(),
-      body: JSON.stringify({ ids: Array.from(selectedProducts) }),
-    });
-    if (!res.ok) { alert((await res.json()).error || "Не удалось удалить товары"); return; }
-    setSelectedProducts(new Set());
-    setProdPage(1);
-    fetchData();
+    await removeProducts([...selectedProducts]);
   };
 
   const bulkAssignCategory = async () => {
@@ -1343,6 +1357,11 @@ export default function AdminPage() {
     window.open(`https://www.google.com/search?q=${encodeURIComponent(name + " товар описание фото")}&tbm=isch`, "_blank");
   };
 
+  const matchingNews = news.filter(item =>
+    (newsFilter === "all" || item.published === (newsFilter === "published")) &&
+    item.title.toLocaleLowerCase("ru").includes(newsQuery.trim().toLocaleLowerCase("ru"))
+  );
+
   // News CRUD
   const uploadNewsImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
@@ -1386,6 +1405,7 @@ export default function AdminPage() {
     if (newsSaving || newsUploadPending.current || newsImageError) return;
     setNewsSaving(true);
     setNewsActionError("");
+    setNewsNotice("");
     try {
       const response = await fetch("/api/admin/news", {
         method: editingNews ? "PUT" : "POST",
@@ -1399,6 +1419,7 @@ export default function AdminPage() {
         : [result, ...items]);
       setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false });
       setEditingNews(null);
+      setNewsNotice(result.published ? "Новость опубликована." : "Черновик сохранён.");
     } catch (error) {
       setNewsActionError(error instanceof Error ? error.message : "Не удалось сохранить новость.");
     } finally {
@@ -1410,6 +1431,7 @@ export default function AdminPage() {
     if (newsSaving || newsUploadPending.current || !confirm("Удалить новость?")) return;
     setNewsSaving(true);
     setNewsActionError("");
+    setNewsNotice("");
     try {
       const response = await fetch("/api/admin/news", { method: "DELETE", headers: hdrs(), body: JSON.stringify({ id }) });
       if (!response.ok) {
@@ -1417,6 +1439,7 @@ export default function AdminPage() {
         throw new Error(result?.error || "Не удалось удалить новость.");
       }
       setNews((items) => items.filter((item) => item.id !== id));
+      setNewsNotice("Новость удалена.");
       if (editingNews?.id === id) {
         setEditingNews(null);
         setNewsImageError("");
@@ -1470,14 +1493,14 @@ export default function AdminPage() {
 
   const topCategories = categories.filter((c) => !c.parentId);
   const tabLabels: Record<TabType, string> = {
-    campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: "Заявки и звонки", clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
+    mail: "Почта", storefront: "Главная", campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: "Заявки и звонки", clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
   };
 
   const navGroups: Record<string, TabType[]> = {
     "Обзор": ["overview"],
-    "Продажи": ["orders", "clients", "callbacks", "chats"],
+    "Продажи": ["orders", "clients", "callbacks", "chats", "mail"],
     "Каталог": ["products", "categories", "reviews", "videos", "synonyms"],
-    "Сайт и продвижение": ["campaigns", "popular", "slider", "presentation", "news", "site-editor"],
+    "Сайт и продвижение": ["storefront", "campaigns", "popular", "slider", "presentation", "news", "site-editor"],
     "Настройки и аналитика": ["analytics", "company", "settings"],
   };
   return (
@@ -2127,8 +2150,8 @@ export default function AdminPage() {
         {/* News */}
         {activeTab === "news" && (
           <>
-          <section className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-5">
-            <h2 className="font-bold text-text-dark mb-2">Локальный агент новостей · API</h2>
+          <details className="mb-4 rounded-xl border border-border bg-bg-white p-4">
+            <summary className="cursor-pointer text-sm font-semibold">Локальный агент новостей · API</summary>
             <p className="text-sm text-text-gray mb-3">
               Агент выбирает случайный товар или группу по бренду из наличия, использует факты каталога и создаёт черновик.
               API-ключ хранится только на сервере и у локального агента — в браузере он не показывается.
@@ -2139,21 +2162,23 @@ export default function AdminPage() {
               <p>Ключ: <code>NEWS_AGENT_API_KEY</code> в серверном <code>.env</code>. Публикация выключена по умолчанию.</p>
               <p>Правила структуры и тона: <code>docs/NEWS_ARTICLE_TEMPLATE.md</code>.</p>
             </div>
-          </section>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          </details>
+          {newsNotice && <p role="status" className="mb-4 rounded-lg border border-success/20 bg-success/5 p-3 text-sm text-success">{newsNotice}</p>}
+          {newsActionError && <p role="alert" className="mb-4 rounded-lg border border-danger/20 bg-danger/5 p-3 text-sm text-danger">{newsActionError}</p>}
+          <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <div className="bg-bg-white rounded-xl border border-border p-5">
               <h2 className="font-bold text-text-dark mb-4">{editingNews ? "Редактировать" : "Создать"} новость</h2>
               <form onSubmit={saveNews} className="space-y-3">
                 <div>
-                  <label className="text-xs text-text-gray mb-1 block">Заголовок *</label>
-                  <input type="text" placeholder="Введите заголовок" value={newsForm.title} onChange={(e) => setNewsForm({ ...newsForm, title: e.target.value })} required
+                  <label htmlFor="news-title" className="text-sm font-semibold mb-1 block">Заголовок</label>
+                  <input id="news-title" ref={newsTitleInput} type="text" placeholder="Введите заголовок" value={newsForm.title} onChange={(e) => setNewsForm({ ...newsForm, title: e.target.value })} required
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 </div>
                 <div>
-                  <label className="text-xs text-text-gray mb-1 block">Изображение</label>
+                  <label htmlFor="news-cover" className="text-sm font-semibold mb-1 block">Обложка</label>
                   <div className="flex gap-2">
-                    <input type="text" placeholder="URL изображения" value={newsForm.image} disabled={newsUploading || newsSaving} onChange={(e) => { setNewsImageError(""); setNewsForm({ ...newsForm, image: e.target.value }); }}
-                      className="flex-1 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
+                    <input id="news-cover" type="text" placeholder="URL изображения" value={newsForm.image} disabled={newsUploading || newsSaving} onChange={(e) => { setNewsImageError(""); setNewsForm({ ...newsForm, image: e.target.value }); }}
+                      className="min-w-0 flex-1 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                     <label className={`px-3 py-2 border border-border rounded-lg text-sm cursor-pointer transition-colors flex items-center gap-1 ${newsUploading ? "bg-primary/10 text-primary border-primary" : "bg-bg-light text-text-gray hover:text-primary"}`}>
                       {newsUploading ? (
                         <><svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg> ...</>
@@ -2173,47 +2198,56 @@ export default function AdminPage() {
                     </div>
                   )}
                   {newsForm.image && (
-                    <div className="mt-2 w-20 h-14 rounded overflow-hidden border border-border">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={newsForm.image} alt="Превью" className="w-full h-full object-cover" />
-                    </div>
+                    <button type="button" className="mt-2 text-sm font-medium text-danger underline" disabled={newsUploading || newsSaving}
+                      onClick={() => { setNewsImageError(""); setNewsForm({ ...newsForm, image: "" }); }}>Убрать обложку</button>
                   )}
                 </div>
-                <select value={newsForm.type} onChange={(e) => setNewsForm({ ...newsForm, type: e.target.value })}
+                <label htmlFor="news-type" className="block text-sm font-semibold">Тип публикации</label>
+                <select id="news-type" value={newsForm.type} onChange={(e) => setNewsForm({ ...newsForm, type: e.target.value })}
                   className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
                   <option value="article">Статья</option>
                   <option value="delivery">Поставка</option>
                 </select>
                 <div>
-                  <label className="text-xs text-text-gray mb-1 block">Краткое описание</label>
-                  <textarea placeholder="Короткий текст для карточки новости (1-2 предложения)" value={newsForm.excerpt} onChange={(e) => setNewsForm({ ...newsForm, excerpt: e.target.value })}
+                  <label htmlFor="news-excerpt" className="text-sm font-semibold mb-1 block">Анонс</label>
+                  <textarea id="news-excerpt" placeholder="Короткий текст для карточки новости (1-2 предложения)" value={newsForm.excerpt} onChange={(e) => setNewsForm({ ...newsForm, excerpt: e.target.value })}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" rows={2} />
                 </div>
                 <div>
-                  <label className="text-xs text-text-gray mb-1 block">Полный текст</label>
+                  <label htmlFor="news-content" className="text-sm font-semibold mb-1 block">Полный текст</label>
                   <p className="text-xs text-text-gray mb-1">Лид → проверяемые факты о товаре → контекст выбора → ссылка на карточку. Не добавляйте неподтверждённые скидки, свойства или сроки поставки.</p>
-                  <textarea placeholder="Полный текст новости..." value={newsForm.content} onChange={(e) => setNewsForm({ ...newsForm, content: e.target.value })}
+                  <textarea id="news-content" placeholder="Полный текст новости..." value={newsForm.content} onChange={(e) => setNewsForm({ ...newsForm, content: e.target.value })}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" rows={8} />
                 </div>
                 <label className="flex items-center gap-2 text-sm text-text-gray">
-                  <input type="checkbox" checked={newsForm.published} onChange={(e) => setNewsForm({ ...newsForm, published: e.target.checked })} className="accent-primary" /> Опубликовать
+                  <input type="checkbox" checked={newsForm.published} onChange={(e) => setNewsForm({ ...newsForm, published: e.target.checked })} className="accent-primary" /> Опубликовать на сайте
                 </label>
                 <div className="flex gap-2">
-                  <button type="submit" disabled={newsSaving || newsUploading || !!newsImageError} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-60">{newsSaving ? "Сохраняем…" : editingNews ? "Сохранить" : "Создать"}</button>
+                  <button type="submit" disabled={newsSaving || newsUploading || !!newsImageError} className="flex-1 bg-primary hover:bg-primary-dark text-white text-sm py-2 rounded-lg disabled:opacity-60">{newsSaving ? "Сохраняем…" : newsForm.published ? (editingNews?.published ? "Сохранить изменения" : "Опубликовать") : "Сохранить черновик"}</button>
                   {editingNews && <button type="button" disabled={newsUploading || newsSaving} onClick={() => { setNewsImageError(""); setEditingNews(null); setNewsForm({ title: "", excerpt: "", content: "", image: "", type: "article", published: false }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
                 </div>
               </form>
             </div>
-            <div className="lg:col-span-2 bg-bg-white rounded-xl border border-border p-5">
-              <h2 className="font-bold text-text-dark mb-4">Все новости ({news.length})</h2>
-              <Link href="/news" className="mb-4 inline-block text-sm font-medium text-primary hover:underline">Открыть новости на сайте</Link>
+            <NewsEditorPreview draft={newsForm} />
+            <div className="min-w-0 rounded-xl border border-border bg-bg-white p-5 xl:col-span-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold text-text-dark">Все новости ({news.length})</h2>
+                <Link href="/news" className="text-sm font-medium text-primary hover:underline">Открыть новости на сайте</Link>
+              </div>
+              <div className="mb-4 flex flex-wrap gap-2">
+                <input type="search" aria-label="Поиск новостей по заголовку" placeholder="Найти по заголовку" value={newsQuery}
+                  onChange={event => { setNewsQuery(event.target.value); setNewsLimit(12); }} className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm" />
+                <select aria-label="Статус новостей" value={newsFilter} onChange={event => { setNewsFilter(event.target.value); setNewsLimit(12); }}
+                  className="rounded-lg border border-border bg-white px-3 py-2 text-sm">
+                  <option value="all">Все статусы</option><option value="draft">Черновики</option><option value="published">Опубликованные</option>
+                </select>
+              </div>
               {newsLoadError && <p role="alert" className="mb-3 text-sm text-danger">{newsLoadError} <button type="button" onClick={() => { void fetchData(); }} className="underline">Повторить загрузку</button></p>}
-              {newsActionError && <p role="alert" className="mb-3 text-sm text-danger">{newsActionError}</p>}
-              {news.length === 0 ? (!newsLoadError && <p className="text-text-gray text-sm">Новостей пока нет</p>) : (
+              {matchingNews.length === 0 ? (!newsLoadError && <p className="text-text-gray text-sm">{news.length ? "Новости по этому фильтру не найдены." : "Новостей пока нет."}</p>) : (
                 <div className="space-y-3">
-                  {news.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between p-3 bg-bg-light rounded-lg">
-                      <div className="flex-1 min-w-0">
+                  {matchingNews.slice(0, newsLimit).map((item) => (
+                    <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg-light p-3">
+                      <div className="min-w-44 flex-1">
                         <p className="font-medium text-text-dark truncate">{item.title}</p>
                         <div className="flex items-center gap-2 text-xs text-text-gray">
                           <span>{new Date(item.createdAt).toLocaleDateString("ru-RU")}</span>
@@ -2221,13 +2255,15 @@ export default function AdminPage() {
                           <span className={item.published ? "text-success" : "text-danger"}>{item.published ? "Опубликовано" : "Черновик"}</span>
                         </div>
                       </div>
-                      <div className="flex gap-2 flex-shrink-0 ml-4">
-                        <button disabled={newsUploading || newsSaving} onClick={() => { setNewsImageError(""); setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); }} className="text-primary hover:underline text-sm">Изменить</button>
+                      <div className="flex flex-wrap gap-3">
+                        <button disabled={newsUploading || newsSaving} onClick={() => { setNewsNotice(""); setNewsActionError(""); setNewsImageError(""); setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); newsTitleInput.current?.focus(); }} className="text-primary hover:underline text-sm">Изменить</button>
                         {item.published && <Link href={`/news/${item.slug}`} className="text-primary hover:underline text-sm">Открыть</Link>}
                         <button disabled={newsSaving || newsUploading} onClick={() => deleteNews(item.id)} className="text-danger hover:underline text-sm">Удалить</button>
                       </div>
                     </div>
                   ))}
+                  {matchingNews.length > newsLimit && <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
+                    onClick={() => setNewsLimit(limit => limit + 12)}>Показать ещё новости</button>}
                 </div>
               )}
             </div>
@@ -2241,6 +2277,8 @@ export default function AdminPage() {
         )}
 
         {/* Chats */}
+        {activeTab === "mail" && <AdminMailPanel token={token} />}
+
         {activeTab === "chats" && <ChatsPanel token={token} />}
 
         {/* Reviews */}
@@ -2296,6 +2334,8 @@ export default function AdminPage() {
         )}
 
         {/* Site Editor */}
+        {activeTab === "storefront" && <StorefrontPanel token={token} />}
+
         {activeTab === "site-editor" && (
           <div className="space-y-6">
             <div className="bg-bg-white rounded-xl border border-border p-5">

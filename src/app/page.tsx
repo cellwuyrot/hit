@@ -1,3 +1,5 @@
+import StorefrontHome from "@/components/storefront/StorefrontHome";
+import { loadStorefront } from "@/lib/storefront-data";
 import StorefrontHeroArt from "@/components/StorefrontHeroArt";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -12,7 +14,30 @@ import { prisma } from "@/lib/prisma";
 // Всегда читаем актуальный каталог из текущей базы, а не из сборочной копии.
 export const dynamic = "force-dynamic";
 
+  const websiteLd = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "ТОПХИТ",
+    url: "https://tophitt.ru",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: "https://tophitt.ru/catalog?search={search_term_string}",
+      "query-input": "required name=search_term_string",
+    },
+  };
+
 export default async function HomePage() {
+  if (process.env.TOPHITT_STOREFRONT_PREVIEW === "1" || process.env.TOPHITT_STOREFRONT_ENABLED === "1") {
+    return (
+      <>
+        <Header />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteLd) }} />
+        <StorefrontHome data={await loadStorefront()} />
+        <Footer />
+      </>
+    );
+  }
+
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
@@ -47,18 +72,6 @@ export default async function HomePage() {
       include: { user: { select: { name: true, lastName: true } }, product: { select: { name: true, slug: true } } },
     }),
   ]);
-
-  const websiteLd = {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    name: "ТОПХИТ",
-    url: "https://tophitt.ru",
-    potentialAction: {
-      "@type": "SearchAction",
-      target: "https://tophitt.ru/catalog?search={search_term_string}",
-      "query-input": "required name=search_term_string",
-    },
-  };
 
   function getAvgRating(revs: { rating: number }[]) {
     if (revs.length === 0) return 0;
