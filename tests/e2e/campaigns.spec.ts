@@ -8,6 +8,7 @@ test("Кампании: черновик, публикация, метатеги
   await page.getByPlaceholder("Пароль", { exact: true }).fill("e2e-password");
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.getByRole("button", { name: "Сайт и продвижение", exact: true }).click();
+  await page.getByRole("button", { name: "Рекламные кампании", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Рекламные кампании" })).toBeVisible();
   await page.getByRole("button", { name: "Создать кампанию" }).click();
   await page.getByLabel("Название для админки *").fill("Проверка рекламы");

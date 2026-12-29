@@ -5,6 +5,7 @@ import Breadcrumbs from "@/components/Breadcrumbs";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { InlineNewsTitle, InlineNewsContent } from "@/components/InlineNewsContent";
+import { cache } from "react";
 import type { Metadata } from "next";
 
 export const revalidate = 60;
@@ -13,15 +14,29 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+const site = "https://tophitt.ru";
+const findPublishedNews = cache((slug: string) => prisma.news.findFirst({ where: { slug, published: true } }));
+
+function getImageUrl(value: string) {
+  const image = value.trim().replace(/^\/uploads\//, "/api/uploads/");
+  if (!image) return undefined;
+  try {
+    const url = new URL(image, site);
+    if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const decodedSlug = decodeURIComponent(slug);
-  const news = await prisma.news.findUnique({ where: { slug: decodedSlug } });
-  if (!news || !news.published) return {};
+  const news = await findPublishedNews(slug);
+  if (!news) return { robots: { index: false, follow: false } };
 
   const title = `${news.title} — ТОПХИТ`;
-  const description = news.excerpt || news.content.replace(/<[^>]*>/g, "").slice(0, 160).trim();
-  const url = `https://tophitt.ru/news/${news.slug}`;
+  const description = (news.excerpt || news.content).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+  const url = `${site}/news/${encodeURIComponent(news.slug)}`;
+  const image = getImageUrl(news.image);
 
   return {
     title,
@@ -34,7 +49,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       url,
       publishedTime: news.createdAt.toISOString(),
       modifiedTime: news.updatedAt.toISOString(),
-      ...(news.image ? { images: [{ url: news.image, alt: news.title }] } : {}),
+      ...(image ? { images: [{ url: image, alt: news.title }] } : {}),
     },
     alternates: { canonical: url },
   };
@@ -42,26 +57,25 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function NewsDetailPage({ params }: PageProps) {
   const { slug } = await params;
-  const decodedSlug = decodeURIComponent(slug);
-
-  const news = await prisma.news.findUnique({ where: { slug: decodedSlug } });
-
-  if (!news || !news.published) {
+  const news = await findPublishedNews(slug);
+  if (!news) {
     notFound();
   }
 
   const plainText = news.content.replace(/<[^>]*>/g, "").trim();
-  const wordCount = plainText.split(/\s+/).length;
+  const wordCount = plainText ? plainText.split(/\s+/).length : 0;
+  const image = getImageUrl(news.image);
+  const articleUrl = `${site}/news/${encodeURIComponent(news.slug)}`;
 
   const newsArticleLd = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
     headline: news.title,
     description: news.excerpt || plainText.slice(0, 200),
-    url: `https://tophitt.ru/news/${news.slug}`,
+    url: articleUrl,
     datePublished: news.createdAt.toISOString(),
     dateModified: news.updatedAt.toISOString(),
-    ...(news.image ? { image: [news.image] } : {}),
+    ...(image ? { image: [image] } : {}),
     author: {
       "@type": "Organization",
       name: "ТОПХИТ",
@@ -78,7 +92,7 @@ export default async function NewsDetailPage({ params }: PageProps) {
     },
     mainEntityOfPage: {
       "@type": "WebPage",
-      "@id": `https://tophitt.ru/news/${news.slug}`,
+      "@id": articleUrl,
     },
     wordCount,
     articleSection: "Новости",

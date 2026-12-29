@@ -36,7 +36,7 @@ export default function WholesaleInquiry({ subject = "" }: { subject?: string })
   }
 
   return (
-    <section id="wholesale-request" aria-labelledby="wholesale-request-title" className="my-6 scroll-mt-6 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm sm:p-7">
+    <section id="wholesale-request" aria-labelledby="wholesale-request-title" className="my-6 scroll-mt-24 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm sm:p-7">
       <h2 id="wholesale-request-title" className="font-heading text-xl font-extrabold">Запросить условия поставки</h2>
       {sent ? <p role="status" className="mt-3 rounded-xl bg-success/10 p-4 font-medium text-success">Заявка отправлена. Оптовый отдел свяжется с вами по указанному телефону.</p> : (
         <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2">

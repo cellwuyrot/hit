@@ -1,11 +1,12 @@
 import WholesaleInquiry from "@/components/WholesaleInquiry";
 import Pagination, { PER_PAGE } from "@/components/Pagination";
-import StorefrontHeroArt from "@/components/StorefrontHeroArt";
+import StorefrontImage from "@/components/StorefrontImage";
+import { CategoryArt, getCategoryArtwork } from "@/components/storefront/CategoryArt";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
-import Image from "next/image";
 import { prisma } from "@/lib/prisma";
+import { readStorefrontSettings } from "@/lib/storefront-data";
 import { AddPackButton } from "@/components/AddToCartButton";
 import { catalogFacet } from "@/lib/catalog-labels";
 import type { Metadata } from "next";
@@ -37,19 +38,27 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
   const priceTo = Number(value("priceTo")) || Infinity;
   const subject = value("subject").slice(0, 200);
   const search = typeof filters.search === "string" ? filters.search.trim() : "";
-  const [wholesalePage, products] = await Promise.all([
+  const [wholesalePage, products, storefront] = await Promise.all([
     prisma.sitePage.findUnique({ where: { slug: "wholesale" } }),
     prisma.product.findMany({
       where: { packSize: { gt: 1 }, inStock: { gt: 1 }, price: { gt: 0 } },
-      select: { id: true, name: true, slug: true, image: true, price: true, inStock: true, packSize: true, brand: true, category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } } },
+      select: { id: true, name: true, slug: true, image: true, price: true, inStock: true, packSize: true, brand: true, isFeatured: true, category: { select: { name: true, slug: true, parent: { select: { name: true, slug: true } } } } },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
+    readStorefrontSettings(),
   ]);
   const inStockPacks = products.filter((product) => product.packSize !== null && product.inStock >= product.packSize);
-  const categories = new Map(inStockPacks.map(({ category }) => {
-    const root = category.parent ?? category;
-    return [root.slug, root.name];
-  }));
+  const categories = new Map<string, { name: string; count: number }>();
+  const featuredArt = new Map<string, (typeof inStockPacks)[number]>();
+  for (const product of inStockPacks) {
+    const root = product.category.parent ?? product.category;
+    categories.set(root.slug, { name: root.name, count: (categories.get(root.slug)?.count ?? 0) + 1 });
+    const selected = featuredArt.get(root.slug);
+    if (product.image && (!selected || (product.isFeatured && !selected.isFeatured))) {
+      featuredArt.set(root.slug, product);
+    }
+  }
+  const heroImages = [...new Set([...featuredArt.values()].map(product => product.image))].slice(0, 3);
   const brand = typeof filters.brand === "string" ? filters.brand : "";
   const brands = catalogFacet(inStockPacks.map((product) => product.brand), brand ? [brand] : []);
   const packPrice = (product: (typeof inStockPacks)[number]) => Math.round(product.price * (product.packSize ?? 0) * 0.9);
@@ -64,6 +73,18 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
   }
   const page = Math.min(Math.max(1, Number.parseInt(value("page"), 10) || 1), Math.max(1, Math.ceil(visiblePacks.length / PER_PAGE)));
   const visiblePage = visiblePacks.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const categoryHref = (category: string) => {
+    const query = new URLSearchParams(Object.entries({
+      search, brand, sort, priceFrom: value("priceFrom"), priceTo: value("priceTo"), category,
+    }).filter(([, entry]) => entry));
+    return `/wholesale${query.size ? `?${query}` : ""}#wholesale-assortment`;
+  };
+  const inquiryHref = (name: string) => {
+    const query = new URLSearchParams(Object.entries({ search, brand, sort, category: categoryFilter,
+      priceFrom: value("priceFrom"), priceTo: value("priceTo"), page: String(page), subject: name.trim().slice(0, 200),
+    }).filter(([, entry]) => entry));
+    return `/wholesale?${query}#wholesale-request`;
+  };
 
   return (
     <>
@@ -71,33 +92,61 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
       <main className="min-w-0 flex-1 bg-bg-light">
         <div className="mx-auto w-full max-w-7xl px-3 py-6 sm:px-4 sm:py-8">
           <Breadcrumbs items={[{ label: "Оптовые продажи" }]} />
-          <div className="relative isolate overflow-hidden rounded-3xl bg-linear-to-br from-text-dark to-primary-dark px-5 py-9 text-white sm:px-10 sm:py-14">
-            <div className="relative z-10 max-w-[66%]">
-            <h1 className="font-heading text-3xl font-extrabold sm:text-5xl">Оптовые поставки ТОПХИТ</h1>
-            <p className="mt-3 max-w-xl text-blue-100">Выбирайте товары упаковками или запросите условия поставки для вашего бизнеса.</p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <a href="#wholesale-assortment" className="rounded-xl bg-accent px-4 py-3 font-semibold text-text-dark">Смотреть ассортимент</a>
-              <a href="#wholesale-request" className="rounded-xl border border-white/40 px-4 py-3 font-semibold">Запросить условия</a>
+          <div className={`grid overflow-hidden rounded-3xl bg-linear-to-br from-text-dark to-primary-dark text-white ${heroImages.length ? "md:grid-cols-[1.05fr_1fr]" : ""}`}>
+            <div className="p-6 sm:p-10 lg:p-12">
+              <h1 className="max-w-xl font-heading text-4xl leading-tight font-extrabold sm:text-5xl">{storefront.wholesaleTitle}</h1>
+              <p className="mt-4 max-w-xl leading-relaxed text-blue-100">{storefront.wholesaleIntro}</p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a href="#wholesale-assortment" className="rounded-full bg-accent px-5 py-3 text-sm font-bold text-text-dark">Смотреть ассортимент</a>
+                <a href="#wholesale-request" className="rounded-full border border-white/45 px-5 py-3 text-sm font-bold">Запросить условия</a>
+              </div>
             </div>
-            </div>
-            <StorefrontHeroArt wholesale images={[...new Set(inStockPacks.map((product) => product.image).filter(Boolean))].slice(0, 3)} />
+            {heroImages.length > 0 && <div aria-hidden="true" className="pointer-events-none relative flex min-h-42 items-center justify-center gap-2 overflow-hidden bg-blue-400/10 px-6 py-5">
+              <span className="absolute inset-x-7 bottom-4 h-10 rounded-[50%] bg-amber-300/25 blur-xl" />
+              {heroImages.map((src, index) => (
+                <span key={src} className={`relative aspect-square w-[31%] max-w-43 rounded-2xl bg-white shadow-xl ${index === 0 ? "-rotate-8" : index === 1 ? "-translate-y-2" : "rotate-8"}`}>
+                  <StorefrontImage src={src} alt="" sizes="(max-width: 640px) 25vw, 172px" className="object-contain p-2 sm:p-3" />
+                </span>
+              ))}
+            </div>}
           </div>
-          <div className="mt-6">
-          {wholesalePage ? (
-            <InlinePageTitle id={wholesalePage.id} title={wholesalePage.title || "Условия оптовых продаж"} as="h2" className="text-xl sm:text-2xl font-bold text-text-dark mb-2" />
-          ) : null}
-          <p className="text-text-gray text-sm sm:text-base mb-4 sm:mb-6">Специальные условия для ООО, ИП и физических лиц. Доставка по Москве, МО и всей России.</p>
-          </div>
+          <section aria-label="Условия опта" className="my-5 grid gap-2.5 sm:grid-cols-3">
+            <a href="#wholesale-assortment" className="rounded-2xl border border-border bg-white p-4 hover:border-primary/40">
+              <strong className="block font-heading">Заказ упаковками</strong>
+              <span className="mt-1 block text-sm text-text-gray">Цены и наличие по каждой позиции</span>
+            </a>
+            <a href="#wholesale-documents" className="rounded-2xl border border-border bg-white p-4 hover:border-primary/40">
+              <strong className="block font-heading">Договор и документы</strong>
+              <span className="mt-1 block text-sm text-text-gray">«Честный знак» и «Меркурий»</span>
+            </a>
+            <Link href="/delivery" className="rounded-2xl border border-border bg-white p-4 hover:border-primary/40">
+              <strong className="block font-heading">Отгрузка по России</strong>
+              <span className="mt-1 block text-sm text-text-gray">Способы и условия доставки</span>
+            </Link>
+          </section>
 
-          <section aria-labelledby="wholesale-assortment" className="mb-8 rounded-2xl bg-bg-white p-4 shadow-sm sm:p-6">
+          <section aria-labelledby="wholesale-assortment" className="mb-8 rounded-3xl border border-border bg-bg-white p-4 shadow-sm sm:p-6">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="wholesale-assortment" className="text-xl font-bold text-text-dark">Товары упаковками</h2>
+              <h2 id="wholesale-assortment" className="scroll-mt-24 font-heading text-2xl font-extrabold text-text-dark">Товары упаковками</h2>
               <a href="#wholesale-request" className="font-semibold text-primary hover:underline">Запросить условия поставки</a>
             </div>
-            <nav aria-label="Категории упаковок" className="mb-4 flex gap-2 overflow-auto pb-2">
-              {[["", "Все категории"], ...categories].map(([slug, name]) => {
-                const query = new URLSearchParams(Object.entries({ search, brand, sort, priceFrom: value("priceFrom"), priceTo: value("priceTo"), category: slug }).filter(([, entry]) => entry));
-                return <Link key={slug} href={`/wholesale?${query}#wholesale-assortment`} aria-current={slug === categoryFilter ? "true" : undefined} className={`shrink-0 rounded-full border border-border px-4 py-2 text-sm font-semibold ${slug === categoryFilter ? "bg-text-dark text-white" : "hover:border-primary"}`}>{name}</Link>;
+            <nav aria-label="Категории упаковок" className="mb-4 grid snap-x auto-cols-[74%] grid-flow-col gap-2 overflow-x-auto pb-3 sm:auto-cols-[42%] lg:auto-cols-[25%]">
+              <Link href={categoryHref("")} aria-current={!categoryFilter ? "true" : undefined}
+                className={`snap-start rounded-2xl border p-3 ${!categoryFilter ? "border-primary bg-primary/10" : "border-border bg-bg-light hover:border-primary"}`}>
+                <strong className="block">Все категории</strong>
+                <span className="text-sm text-text-gray">Позиций: {inStockPacks.length}</span>
+              </Link>
+              {[...categories].map(([slug, { name, count }]) => {
+                const art = getCategoryArtwork(slug);
+                const selected = slug === categoryFilter;
+                return (
+                  <Link key={slug} href={categoryHref(slug)} aria-current={selected ? "true" : undefined}
+                    className={`group relative isolate min-h-23 snap-start overflow-hidden rounded-2xl border p-3 ${art.background} ${selected ? "border-primary ring-1 ring-inset ring-primary" : "border-transparent hover:border-primary/50"}`}>
+                    <strong className="relative z-10 block max-w-[62%] text-sm">{name}</strong>
+                    <span className="relative z-10 mt-1 block text-xs text-text-gray">Позиций: {count}</span>
+                    <span className="absolute right-0 bottom-0 h-[88%] w-[52%]"><CategoryArt shapes={art.shapes} /></span>
+                  </Link>
+                );
               })}
             </nav>
             <form action="/wholesale#wholesale-assortment" className="mb-5 grid grid-cols-1 gap-2 rounded-2xl bg-bg-light p-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -113,6 +162,7 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
               <button className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-white">Показать</button>
               <Link href="/wholesale#wholesale-assortment" className="self-center text-sm font-semibold text-primary">Сбросить фильтры</Link>
             </form>
+            <p className="mb-3 text-sm text-text-gray">Найдено позиций: {visiblePacks.length}</p>
             {visiblePacks.length === 0 ? (
               <p className="text-text-gray">Подходящих упаковок сейчас нет.</p>
             ) : (
@@ -120,7 +170,7 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
                 {visiblePage.map((product) => (
                   <article key={product.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-white p-3 shadow-sm sm:flex-row sm:p-4">
                     <Link href={`/product/${product.slug}?mode=wholesale`} aria-label={product.name} className="relative aspect-square w-28 shrink-0 overflow-hidden rounded-xl bg-amber-50 sm:w-32">
-                      {product.image && <Image src={product.image} alt="" fill unoptimized sizes="128px" className="object-contain p-2 drop-shadow-md" />}
+                      {product.image && <StorefrontImage src={product.image} alt="" sizes="128px" className="object-contain p-2 drop-shadow-md" />}
                     </Link>
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
                       <Link href={`/product/${product.slug}?mode=wholesale`} className="font-semibold text-text-dark hover:text-primary">{product.name}</Link>
@@ -128,6 +178,7 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
                       <p className="text-lg font-extrabold">{packPrice(product).toLocaleString("ru-RU")} ₽ <span className="text-xs font-medium text-text-gray">за упаковку</span></p>
                       <p className="text-xs font-medium text-success">● Доступно упаковок: {Math.floor(product.inStock / (product.packSize ?? 1))}</p>
                       <AddPackButton productId={product.id} inStock={product.inStock} packSize={product.packSize ?? 0} price={product.price} chooseQuantity />
+                      <Link href={inquiryHref(product.name)} className="self-start text-sm font-medium text-primary hover:underline">Запросить условия по товару</Link>
                     </div>
                   </article>
                 ))}
@@ -138,13 +189,14 @@ export default async function WholesalePage({ searchParams }: { searchParams: Pr
 
           <WholesaleInquiry key={subject} subject={subject} />
 
-          <section className="mb-8 rounded-2xl border border-border bg-bg-white p-5 sm:p-7">
+          <section id="wholesale-documents" className="mb-8 scroll-mt-24 rounded-2xl border border-border bg-bg-white p-5 sm:p-7">
             <h2 className="text-xl font-bold text-text-dark">Договоры и документы</h2>
             <p className="mt-2 text-text-gray">Заключаем договоры поставки. Работаем с системой маркировки «Честный знак» и ФГИС «Меркурий» для товаров, на которые распространяются соответствующие требования.</p>
           </section>
 
           {wholesalePage?.content ? (
             <div className="bg-bg-white rounded-xl border border-border p-6 md:p-8 mb-8">
+              <InlinePageTitle id={wholesalePage.id} title={wholesalePage.title || "Условия оптовых продаж"} as="h2" className="mb-2 text-xl font-bold text-text-dark" />
               <InlinePageContent id={wholesalePage.id} content={wholesalePage.content} />
             </div>
           ) : (
