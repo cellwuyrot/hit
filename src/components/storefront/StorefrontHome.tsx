@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
 import StorefrontImage from "@/components/StorefrontImage";
-import { StoryTileContent } from "@/components/NewsVisuals";
+import { NewsBody, StoryTileContent } from "@/components/NewsVisuals";
 import { CategoryArt, getCategoryArtwork } from "./CategoryArt";
 
 import type { Section, StorefrontSettings } from "@/lib/storefront-settings";
@@ -173,7 +173,7 @@ export default function StorefrontHome({ data }: { data: StorefrontData }) {
           <article key={story.id} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="relative aspect-video overflow-hidden rounded-2xl bg-bg-light"><StorefrontImage src={story.image} alt="" className="object-cover" /></div>
             <h2 id="preview-story-title" className="mt-4 font-heading text-2xl leading-tight font-extrabold sm:text-3xl">{story.title}</h2>
-            <p className="mt-3 whitespace-pre-line leading-relaxed text-text-gray">{story.content || story.excerpt}</p>
+            <div className="mt-3"><NewsBody content={story.content || story.excerpt} compact /></div>
           </article>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border p-3 sm:px-6">
             <button type="button" aria-label="Предыдущая новость" disabled={storyIndex === 0} className={`${button} bg-bg-light disabled:opacity-40`} onClick={() => setStoryIndex(storyIndex - 1)}>←</button>

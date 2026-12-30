@@ -3,7 +3,6 @@
 import { useState } from "react";
 import StorefrontImage from "./StorefrontImage";
 import { NewsBody, StoryTileContent } from "./NewsVisuals";
-import { newsPlainText } from "@/lib/sanitizeRichText";
 
 const views = { card: "Карточка", story: "Сториз", article: "Статья" } as const;
 type View = keyof typeof views;
@@ -51,7 +50,7 @@ export default function NewsEditorPreview({ draft }: {
               <StorefrontImage src={cover} alt="" className="object-cover" />
             </div>}
             <p className="my-2 text-lg font-bold">{title}</p>
-            <p className="whitespace-pre-line break-words text-sm text-text-gray">{newsPlainText(draft.content || draft.excerpt)}</p>
+            <NewsBody content={draft.content || draft.excerpt} compact />
           </div>
           {!cover && <p className="text-xs text-text-gray">Для показа в сториз нужна обложка.</p>}
         </>

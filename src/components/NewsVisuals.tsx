@@ -16,19 +16,19 @@ export function StoryTileContent({ title, image }: { title: string; image: strin
   );
 }
 
-export function NewsBody({ content }: { content: string }) {
+export function NewsBody({ content, compact = false }: { content: string; compact?: boolean }) {
   if (!/<\/?[a-z][^>]*>/i.test(content)) {
-    return <div className="whitespace-pre-line break-words leading-relaxed text-text-dark">{content}</div>;
+    const text = compact ? content.trim().replace(/(?:\r?\n[\t ]*){3,}/g, "\n\n") : content;
+    return <div className="whitespace-pre-line break-words leading-relaxed text-text-dark">{text}</div>;
   }
+  const html = sanitizeRichText(content);
+  const formatted = compact
+    ? html.replace(/<p>(?:\s|&nbsp;|\u00a0|<br>)*<\/p>/gi, "").replace(/(?:<br>\s*){3,}/gi, "<br><br>")
+    : html;
   return (
     <div
-      className="prose prose-sm max-w-none break-words text-text-dark
-        [&_a]:text-primary [&_a]:underline [&_a:hover]:text-primary-dark
-        [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
-        [&_p]:mb-3 [&_li]:mb-1 [&_h2]:mt-6 [&_h2]:mb-3 [&_h2]:text-xl [&_h2]:font-bold
-        [&_h3]:mt-4 [&_h3]:font-bold [&_img]:h-auto [&_img]:max-w-full
-        [&_pre]:overflow-x-auto [&_strong]:font-bold [&_em]:italic"
-      dangerouslySetInnerHTML={{ __html: sanitizeRichText(content) }}
+      className={`news-body ${compact ? "news-body-compact" : ""}`}
+      dangerouslySetInnerHTML={{ __html: formatted }}
     />
   );
 }
