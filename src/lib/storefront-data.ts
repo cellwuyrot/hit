@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeStorefrontSettings, storefrontSettingsSlug } from "./storefront-settings";
-import { newsPlainText } from "./sanitizeRichText";
 
 const productFields = {
   id: true, name: true, slug: true, brand: true, price: true, oldPrice: true, image: true,
@@ -101,7 +100,7 @@ export async function loadStorefront() {
     settings,
     categories: ordered.map(({ id, slug, name }) => ({ id, slug, name })),
     recommendations: selectedOrder(recommendations, settings.recommendationIds).map(toCard),
-    stories: selectedOrder(stories, settings.storyIds).map(item => ({ ...item, content: newsPlainText(item.content), excerpt: newsPlainText(item.excerpt) })),
+    stories: selectedOrder(stories, settings.storyIds),
     collections: collections.flatMap(item => item ? [{ ...item, products: item.products.map(toCard) }] : []),
   };
 }

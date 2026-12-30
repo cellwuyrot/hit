@@ -7,6 +7,8 @@ import Image from "next/image";
 import { useLiveMessages } from "@/components/useLiveMessages";
 import AdminOrderNote from "@/components/AdminOrderNote";
 import PromoCodesPanel from "@/components/PromoCodesPanel";
+import NewsRichEditor from "@/components/NewsRichEditor";
+import StorefrontImage from "@/components/StorefrontImage";
 import NewsEditorPreview from "@/components/NewsEditorPreview";
 import AdminMailPanel from "@/components/AdminMailPanel";
 import StorefrontPanel from "@/components/StorefrontPanel";
@@ -2216,8 +2218,7 @@ export default function AdminPage() {
                 <div>
                   <label htmlFor="news-content" className="text-sm font-semibold mb-1 block">Полный текст</label>
                   <p className="text-xs text-text-gray mb-1">Лид → проверяемые факты о товаре → контекст выбора → ссылка на карточку. Не добавляйте неподтверждённые скидки, свойства или сроки поставки.</p>
-                  <textarea id="news-content" placeholder="Полный текст новости..." value={newsForm.content} onChange={(e) => setNewsForm({ ...newsForm, content: e.target.value })}
-                    className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" rows={8} />
+                  <NewsRichEditor key={editingNews?.id ?? "new"} value={newsForm.content} onChange={(content) => setNewsForm(previous => ({ ...previous, content }))} />
                 </div>
                 <label className="flex items-center gap-2 text-sm text-text-gray">
                   <input type="checkbox" checked={newsForm.published} onChange={(e) => setNewsForm({ ...newsForm, published: e.target.checked })} className="accent-primary" /> Опубликовать на сайте
@@ -2247,13 +2248,17 @@ export default function AdminPage() {
                 <div className="space-y-3">
                   {matchingNews.slice(0, newsLimit).map((item) => (
                     <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg-light p-3">
-                      <div className="min-w-44 flex-1">
-                        <p className="font-medium text-text-dark truncate">{item.title}</p>
+                      <div className="flex min-w-44 flex-1 items-center gap-3">
+                        {item.image && <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-white"><StorefrontImage src={item.image} alt="" className="object-cover" /></div>}
+                        <div className="min-w-0">
+                        <p className="font-bold text-text-dark line-clamp-2">{item.title}</p>
+                        {item.excerpt && <p className="line-clamp-1 text-xs text-text-gray">{item.excerpt}</p>}
                         <div className="flex items-center gap-2 text-xs text-text-gray">
                           <span>{new Date(item.createdAt).toLocaleDateString("ru-RU")}</span>
                           <span className="bg-primary/10 text-primary px-1.5 py-0.5 rounded">{item.type === "delivery" ? "Поставка" : "Статья"}</span>
                           <span className={item.published ? "text-success" : "text-danger"}>{item.published ? "Опубликовано" : "Черновик"}</span>
                         </div>
+                      </div>
                       </div>
                       <div className="flex flex-wrap gap-3">
                         <button disabled={newsUploading || newsSaving} onClick={() => { setNewsNotice(""); setNewsActionError(""); setNewsImageError(""); setEditingNews(item); setNewsForm({ title: item.title, excerpt: item.excerpt || "", content: item.content, image: item.image, type: item.type || "article", published: item.published }); newsTitleInput.current?.focus(); }} className="text-primary hover:underline text-sm">Изменить</button>

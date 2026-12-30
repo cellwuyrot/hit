@@ -1,5 +1,5 @@
 const ALLOWED_TAGS = new Set([
-  "p", "br", "hr", "strong", "b", "em", "i", "u", "ul", "ol", "li",
+  "p", "br", "hr", "strong", "b", "em", "i", "u", "s", "del", "ul", "ol", "li",
   "h2", "h3", "h4", "blockquote", "a", "code", "pre", "img",
 ]);
 const VOID_TAGS = new Set(["br", "hr", "img"]);
@@ -11,11 +11,6 @@ const ENTITY_REPLACEMENTS: Record<string, string> = {
   quot: '"',
   apos: "'",
 };
-
-export function newsPlainText(content: string): string {
-  return content.replace(/<\/(p|div|li|h[1-6])>/gi, "\n\n")
-    .replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "").trim();
-}
 
 function decodeUrlEntities(value: string): string {
   return value
