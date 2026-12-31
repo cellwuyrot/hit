@@ -1,17 +1,17 @@
 import { contactLabel, deliveryLabel } from "@/lib/order-options";
-import nodemailer from "nodemailer";
+import nodemailer, { type SMTPTransportOptions } from "nodemailer";
 
 const smtpUser = process.env.SMTP_USER || "";
 const smtpPass = process.env.SMTP_PASS || "";
 
-const transportConfig: nodemailer.TransportOptions = {
+const transportConfig: SMTPTransportOptions = {
   host: process.env.SMTP_HOST || "localhost",
   port: parseInt(process.env.SMTP_PORT || "587", 10),
   secure: process.env.SMTP_SECURE === "true",
-} as nodemailer.TransportOptions;
+};
 
 if (smtpUser) {
-  (transportConfig as Record<string, unknown>).auth = {
+  transportConfig.auth = {
     user: smtpUser,
     pass: smtpPass,
   };

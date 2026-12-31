@@ -62,7 +62,7 @@ export default function ProductCard({
   const addToCart = async () => {
     try { await addCartItem(id); }
     catch (e) { showToast(e instanceof Error ? e.message : "Ошибка корзины"); return; }
-    if (cartBtnRef.current) {
+    if (cartBtnRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const cartIcon = document.getElementById("cart-icon");
       if (cartIcon) {
         const btnRect = cartBtnRef.current.getBoundingClientRect();
@@ -134,7 +134,7 @@ export default function ProductCard({
         <Link href={`/product/${slug}`} className="block">
           <div className="relative aspect-square mb-2 sm:mb-3 bg-linear-to-br from-bg-light to-blue-50 rounded-xl flex items-center justify-center overflow-hidden">
             {image ? (
-              <StorefrontImage src={image} alt={name} sizes="(max-width: 640px) 48vw, 260px" className="object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
+              <StorefrontImage src={image} alt={name} sizes="(max-width: 767px) 44vw, (max-width: 1023px) 31vw, 260px" className="object-contain p-2 transition-transform duration-200 group-hover:scale-105 motion-reduce:transform-none" />
             ) : (
               <div className="flex flex-col items-center justify-center text-text-light">
                 <svg className="w-10 h-10 sm:w-12 sm:h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -259,7 +259,7 @@ export default function ProductCard({
 
         <div className="flex gap-1.5 sm:gap-2">
           <button onClick={toggleCompare} aria-label={inCompare ? "Убрать из сравнения" : "Сравнить"}
-            className={`flex-1 flex items-center justify-center gap-1 text-xs py-1.5 sm:py-2 rounded-lg border transition-colors ${
+            className={`flex-1 flex min-h-11 items-center justify-center gap-1 text-xs py-1.5 sm:py-2 rounded-lg border transition-colors ${
               inCompare ? "border-primary text-primary bg-primary/5" : "border-border text-text-gray hover:text-primary hover:border-primary"
             }`}>
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -269,7 +269,7 @@ export default function ProductCard({
           </button>
 
           <Link href="/wholesale"
-            className="flex-1 flex items-center justify-center gap-1 text-xs py-1.5 sm:py-2 rounded-lg border border-border text-text-gray hover:text-primary hover:border-primary transition-colors">
+            aria-label="Купить оптом" className="flex-1 flex min-h-11 items-center justify-center gap-1 text-xs py-1.5 sm:py-2 rounded-lg border border-border text-text-gray hover:text-primary hover:border-primary transition-colors">
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
             </svg>

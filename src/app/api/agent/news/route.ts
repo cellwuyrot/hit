@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { saleWhere } from "@/lib/availability";
 import { checkNewsAgentAuth } from "@/lib/news-agent-auth";
 import { slugify } from "@/lib/slugify";
 
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
   }
 
   const catalogProducts = await prisma.product.findMany({
-    where: { id: { in: productIds }, inStock: { gt: 0 } },
+    where: { id: { in: productIds }, AND: [await saleWhere()] },
     select: { id: true, slug: true, name: true, brand: true, image: true },
   });
   if (catalogProducts.length !== productIds.length) {

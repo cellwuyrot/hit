@@ -96,7 +96,7 @@ export async function expandSearchQuery(query: string): Promise<string[]> {
  * Search products using FTS5 full-text search with prefix matching.
  * Returns product IDs ranked by relevance.
  */
-export function searchFTS5(terms: string[], limit: number = 20): string[] {
+export function searchFTS5(terms: string[], limit: number = 20, allowedIds?: string[]): string[] {
   const db = getDb();
 
   // Build FTS5 query with OR and prefix matching
@@ -105,6 +105,13 @@ export function searchFTS5(terms: string[], limit: number = 20): string[] {
     .join(" OR ");
 
   try {
+    if (allowedIds) {
+      if (!allowedIds.length) return [];
+      const rows = db.prepare(
+        "SELECT product_id FROM product_fts WHERE product_fts MATCH ? AND product_id IN (SELECT value FROM json_each(?)) ORDER BY rank LIMIT ?"
+      ).all(ftsQuery, JSON.stringify(allowedIds), limit) as { product_id: string }[];
+      return rows.map(row => row.product_id);
+    }
     const rows = db.prepare(
       `SELECT product_id FROM product_fts WHERE product_fts MATCH ? ORDER BY rank LIMIT ?`
     ).all(ftsQuery, limit) as { product_id: string }[];

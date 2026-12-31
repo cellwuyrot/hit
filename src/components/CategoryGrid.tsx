@@ -4,6 +4,7 @@ import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useInlineEdit } from "./InlineEditContext";
 import InlineEditable from "./InlineEditable";
+import HomeCategories from "./HomeCategories";
 
 interface SubCategory {
   id: string;
@@ -91,6 +92,8 @@ export default function CategoryGrid({ categories: initialCategories }: { catego
     setOverIdx(null);
     dragItem.current = null;
   }, []);
+
+  if (!editing) return <HomeCategories categories={categories.filter(category => category._count.products > 0 || category.children.some(child => (child._count?.products ?? 0) > 0))} />;
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">

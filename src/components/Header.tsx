@@ -2,24 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState, useEffect, useRef, startTransition, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef, startTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Ripple from "./Ripple";
 import { readGuestCart } from "@/lib/guest-cart";
 import InlineSetting from "./InlineSetting";
-
-const departmentKey = "tophitt-storefront-department";
-const departmentEvent = "storefront-department-change";
-
-function subscribeToDepartment(callback: () => void) {
-  window.addEventListener(departmentEvent, callback);
-  return () => window.removeEventListener(departmentEvent, callback);
-}
-
-function rememberDepartment(wholesale: boolean) {
-  sessionStorage.setItem(departmentKey, wholesale ? "wholesale" : "retail");
-  window.dispatchEvent(new Event(departmentEvent));
-}
+import { rememberDepartment, useStorefrontDepartment } from "./useStorefrontDepartment";
+import { productHref } from "@/lib/storefront-navigation";
+import { packTotal } from "@/lib/product-rules";
 
 interface SearchResult {
   id: string;
@@ -28,6 +18,7 @@ interface SearchResult {
   price: number;
   image: string;
   inStock: number;
+  packSize: number | null;
   category: { name: string; slug: string };
 }
 
@@ -39,21 +30,30 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
   const prevCartCount = useRef(0);
   const [suggestions, setSuggestions] = useState<SearchResult[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestionsMode, setSuggestionsMode] = useState("");
   const [userLabel, setUserLabel] = useState<string | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const searchRequest = useRef<AbortController | null>(null);
+  const searchSequence = useRef(0);
   const router = useRouter();
   const pathname = usePathname();
-  const rememberedWholesale = useSyncExternalStore(subscribeToDepartment, () => sessionStorage.getItem(departmentKey) === "wholesale", () => false);
+  const department = useStorefrontDepartment(productMode);
   const retailRoute = pathname === "/" || pathname?.startsWith("/catalog") || pathname === "/import";
-  const isWholesale = productMode ? productMode === "wholesale" : pathname === "/wholesale" || (!retailRoute && rememberedWholesale);
+  const isWholesale = department === "wholesale";
   const catalogHref = isWholesale ? "/wholesale#wholesale-assortment" : "/catalog";
 
   useEffect(() => {
-    if (productMode) rememberDepartment(productMode === "wholesale");
-    else if (pathname === "/wholesale" || retailRoute) rememberDepartment(pathname === "/wholesale");
+    if (productMode) rememberDepartment(productMode);
+    else if (pathname === "/wholesale" || retailRoute) rememberDepartment(pathname === "/wholesale" ? "wholesale" : "retail");
   }, [pathname, productMode, retailRoute]);
+
+  useEffect(() => () => {
+    clearTimeout(debounceRef.current);
+    searchRequest.current?.abort();
+    searchSequence.current++;
+  }, [department, pathname]);
 
   useEffect(() => {
     const fetchCart = async () => {
@@ -110,6 +110,10 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
 
   const handleSearchInput = (val: string) => {
     setSearchQuery(val);
+    const sequence = ++searchSequence.current;
+    searchRequest.current?.abort();
+    setSuggestions([]);
+    setShowSuggestions(false);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (val.trim().length < 2) {
       setSuggestions([]);
@@ -117,11 +121,16 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
       return;
     }
     debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      searchRequest.current = controller;
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(val.trim())}`);
-        if (res.ok) {
+        const params = new URLSearchParams({ q: val.trim(), mode: department });
+        const res = await fetch("/api/search?" + params, { signal: controller.signal });
+        if (res.ok && sequence === searchSequence.current) {
           const data = await res.json();
+          if (sequence !== searchSequence.current) return;
           setSuggestions(data);
+          setSuggestionsMode(department);
           setShowSuggestions(data.length > 0);
         }
       } catch {}
@@ -139,11 +148,14 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
   };
 
   const goToProduct = (slug: string) => {
-    router.push(`/product/${slug}`);
+    router.push(productHref(slug, department));
     setSearchQuery("");
     setShowSuggestions(false);
     setMenuOpen(false);
   };
+
+  const suggestionPrice = (item: SearchResult) => item.inStock <= 0 ? "Нет в наличии" :
+    (isWholesale ? packTotal(item.price, item.packSize || 1) : item.price).toLocaleString("ru-RU") + (isWholesale ? " ₽ / уп." : " ₽ / шт.");
 
   const getImageSrc = (image: string) => {
     if (!image) return "";
@@ -186,9 +198,9 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
             </div>
           </Link>
 
-          <Link href={catalogHref} className="hidden md:inline-flex items-center gap-2 bg-primary text-white font-semibold px-5 py-3 rounded-lg hover:bg-primary-dark"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg><span>Каталог</span></Link>
+          <Link href={catalogHref} className="hidden lg:inline-flex items-center gap-2 bg-primary text-white font-semibold px-5 py-3 rounded-lg hover:bg-primary-dark"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg><span>Каталог</span></Link>
           {/* Search with autocomplete */}
-          <div className="hidden md:flex flex-1 max-w-xl" ref={searchRef}>
+          <div className="hidden lg:flex min-w-0 flex-1 max-w-xl" ref={searchRef}>
             <div className="relative w-full">
               <form onSubmit={(e) => { e.preventDefault(); handleSearch(); }}>
                 <input
@@ -207,7 +219,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
               </form>
 
               {/* Autocomplete dropdown */}
-              {showSuggestions && suggestions.length > 0 && (
+              {showSuggestions && suggestionsMode === department && suggestions.length > 0 && (
                 <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-border rounded-xl shadow-lg z-50 overflow-hidden autocomplete-dropdown">
                   {suggestions.map((item) => (
                     <button
@@ -226,7 +238,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
                         <p className="text-sm text-text-dark truncate">{item.name}</p>
                         <p className="text-xs text-text-gray">{item.category.name}</p>
                       </div>
-                      <span className="text-sm font-bold text-text-dark flex-shrink-0">{item.price.toLocaleString("ru-RU")} ₽</span>
+                      <span className="text-sm font-bold text-text-dark flex-shrink-0">{suggestionPrice(item)}</span>
                     </button>
                   ))}
                   <button
@@ -282,7 +294,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
 
             {/* Mobile menu toggle */}
             <button
-              className="md:hidden text-text-gray hover:text-primary transition-colors"
+              className="lg:hidden text-text-gray hover:text-primary transition-colors"
               onClick={() => setMenuOpen(!menuOpen)}
               aria-label={menuOpen ? "Закрыть меню" : "Открыть меню"}
               aria-expanded={menuOpen}
@@ -298,15 +310,15 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
           </div>
         </div>
 
-        <div className="md:hidden mt-3 relative" ref={mobileSearchRef}>
+        <div className="lg:hidden mt-3 relative" ref={mobileSearchRef}>
           <form onSubmit={(e) => { e.preventDefault(); handleSearch(); }} className="relative">
             <input type="search" aria-label="Поиск товаров" value={searchQuery} onChange={(e) => handleSearchInput(e.target.value)} onFocus={() => suggestions.length > 0 && setShowSuggestions(true)} placeholder="Найти товары или бренды" className="w-full bg-bg-light border border-border rounded-lg px-4 py-3 pr-12" />
             <button type="submit" aria-label="Поиск" className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-text-gray"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg></button>
           </form>
-          {showSuggestions && suggestions.length > 0 && <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-border rounded-lg shadow-lg overflow-hidden">{suggestions.map(item => <button key={item.id} onClick={() => goToProduct(item.slug)} className="w-full flex gap-3 justify-between px-4 py-3 hover:bg-bg-light text-left text-sm"><span>{item.name}</span><strong>{item.price.toLocaleString("ru-RU")} ₽</strong></button>)}<button onClick={handleSearch} className="w-full p-3 border-t border-border text-primary text-sm">Показать все результаты</button></div>}
+          {showSuggestions && suggestionsMode === department && suggestions.length > 0 && <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-border rounded-lg shadow-lg overflow-hidden">{suggestions.map(item => <button key={item.id} onClick={() => goToProduct(item.slug)} className="w-full flex gap-3 justify-between px-4 py-3 hover:bg-bg-light text-left text-sm"><span>{item.name}</span><strong>{suggestionPrice(item)}</strong></button>)}<button onClick={handleSearch} className="w-full p-3 border-t border-border text-primary text-sm">Показать все результаты</button></div>}
         </div>
         {menuOpen && (
-          <div className="md:hidden mt-3 pb-2 border-t border-border pt-3 animate-fade-in">
+          <div className="lg:hidden mt-3 pb-2 border-t border-border pt-3 animate-fade-in">
             <nav className="mt-3 flex flex-col">
               <Link href={catalogHref} className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg font-medium transition-colors" onClick={() => setMenuOpen(false)}>Каталог</Link>
               <Link href="/news" className="text-text-dark hover:text-primary hover:bg-bg-light py-2.5 px-3 rounded-lg transition-colors" onClick={() => setMenuOpen(false)}>Новости</Link>
@@ -325,7 +337,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
       </div>
 
       {/* Navigation bar */}
-      <nav className="bg-bg-white border-t border-border hidden md:block">
+      <nav className="bg-bg-white border-t border-border hidden lg:block">
         <div className="max-w-7xl mx-auto px-4">
           <ul className="flex items-center gap-4 lg:gap-6 text-sm py-3">
             <li><Link href={catalogHref} className="text-text-dark hover:text-primary font-medium transition-colors">Каталог</Link></li>
@@ -336,7 +348,7 @@ export default function Header({ productMode }: { productMode?: "retail" | "whol
           </ul>
         </div>
       </nav>
-      <nav aria-label="Быстрые действия" className="storefront-mobile-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 px-1 pt-1.5 shadow-lg backdrop-blur md:hidden">
+      <nav aria-label="Быстрые действия" className="storefront-mobile-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 px-1 pt-1.5 shadow-lg backdrop-blur lg:hidden">
         {[
           { label: "Главная", href: isWholesale ? "/wholesale" : "/", icon: "M3 11l9-8 9 8v9H3z" },
           { label: "Каталог", href: catalogHref, icon: "M4 5h16M4 12h16M4 19h16" },

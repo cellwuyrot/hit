@@ -5,7 +5,7 @@ export function StoryTileContent({ title, image }: { title: string; image: strin
   return (
     <>
       <span className="relative block aspect-[4/3] bg-blue-50">
-        {image ? <StorefrontImage src={image} alt="" className="object-cover" /> : (
+        {image ? <StorefrontImage src={image} alt="" sizes="(max-width: 767px) 44vw, (max-width: 1023px) 28vw, 200px" className="object-cover" /> : (
           <span className="absolute inset-0 grid place-items-center text-xs text-text-gray">Нет обложки</span>
         )}
       </span>

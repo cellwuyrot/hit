@@ -1,30 +1,24 @@
 import Link from "next/link";
+import { CATALOG_PAGE_SIZE, listingHref } from "@/lib/catalog-seo";
 
-const PER_PAGE = 16;
+const PER_PAGE = CATALOG_PAGE_SIZE;
 
 interface PaginationProps {
   currentPage: number;
   anchor?: string;
+  pathname?: string;
   totalItems: number;
   baseParams: Record<string, string | undefined>;
 }
 
 export { PER_PAGE };
 
-export default function Pagination({ currentPage, totalItems, baseParams, anchor }: PaginationProps) {
+export default function Pagination({ currentPage, totalItems, baseParams, anchor, pathname = "" }: PaginationProps) {
   const totalPages = Math.ceil(totalItems / PER_PAGE);
   if (totalPages <= 1) return null;
 
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(baseParams)) {
-    if (v && k !== "page") params.set(k, v);
-  }
-
   const makeHref = (page: number) => {
-    const p = new URLSearchParams(params);
-    if (page > 1) p.set("page", String(page));
-    const qs = p.toString();
-    return `?${qs}${anchor ? `#${anchor}` : ""}`;
+    return (listingHref(pathname, baseParams, page) || "?") + (anchor ? "#" + anchor : "");
   };
 
   const pages: (number | "...")[] = [];
@@ -37,9 +31,9 @@ export default function Pagination({ currentPage, totalItems, baseParams, anchor
   }
 
   return (
-    <nav className="flex items-center justify-center gap-0.5 sm:gap-1 mt-6 sm:mt-8 flex-wrap">
+    <nav aria-label="Страницы каталога" className="flex items-center justify-center gap-0.5 sm:gap-1 mt-6 sm:mt-8 flex-wrap">
       {currentPage > 1 && (
-        <Link href={makeHref(currentPage - 1)} className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm text-text-gray hover:bg-bg-light transition-colors">
+        <Link href={makeHref(currentPage - 1)} rel="prev" aria-label="Предыдущая страница" className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm text-text-gray hover:bg-bg-light transition-colors">
           &larr; <span className="hidden sm:inline">Назад</span>
         </Link>
       )}
@@ -50,6 +44,7 @@ export default function Pagination({ currentPage, totalItems, baseParams, anchor
           <Link
             key={p}
             href={makeHref(p)}
+            aria-current={p === currentPage ? "page" : undefined}
             className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm transition-colors ${
               p === currentPage
                 ? "bg-primary text-white font-medium"
@@ -61,7 +56,7 @@ export default function Pagination({ currentPage, totalItems, baseParams, anchor
         )
       )}
       {currentPage < totalPages && (
-        <Link href={makeHref(currentPage + 1)} className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm text-text-gray hover:bg-bg-light transition-colors">
+        <Link href={makeHref(currentPage + 1)} rel="next" aria-label="Следующая страница" className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm text-text-gray hover:bg-bg-light transition-colors">
           <span className="hidden sm:inline">Вперёд</span> &rarr;
         </Link>
       )}

@@ -1,3 +1,5 @@
+import { existsOnSite } from "@/lib/product-feeds";
+import { daysToExpiry, validGtin, productPictures } from "@/lib/product-rules";
 import { prisma } from "@/lib/prisma";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
 import { slugify } from "@/lib/slugify";
@@ -9,6 +11,21 @@ function checkAdmin(request: Request): boolean {
   return !!payload && payload.role === "admin";
 }
 
+function validateProduct(body: Record<string, unknown>, previous?: { barcode: string; expirationDate: string }) {
+  if (!Number.isFinite(Number(body.price)) || Number(body.price) <= 0) return "Цена должна быть больше нуля";
+  if (body.inStock !== undefined && (!Number.isInteger(Number(body.inStock)) || Number(body.inStock) < 0 || Number(body.inStock) > 2_147_483_647)) {
+    return "Проверьте остаток в штуках";
+  }
+  if (body.expirationDate !== undefined && previous?.expirationDate !== body.expirationDate &&
+      (typeof body.expirationDate !== "string" || Number.isNaN(daysToExpiry(body.expirationDate)))) {
+    return "Укажите срок годности в формате ДД.ММ.ГГГГ";
+  }
+  if (body.barcode !== undefined && body.barcode !== previous?.barcode &&
+      (typeof body.barcode !== "string" || (body.barcode.trim() && !validGtin(body.barcode.trim())))) {
+    return "Проверьте длину и контрольную цифру GTIN";
+  }
+}
+
 export async function GET(request: Request) {
   if (!checkAdmin(request)) return Response.json({ error: "Нет доступа" }, { status: 401 });
 
@@ -16,7 +33,9 @@ export async function GET(request: Request) {
     orderBy: { createdAt: "desc" },
     include: { category: true },
   });
-  return Response.json(products);
+  return Response.json(products.map(product => ({
+    ...product, hasPicture: productPictures(product).some(existsOnSite),
+  })));
 }
 
 export async function POST(request: Request) {
@@ -29,6 +48,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Название, цена и категория обязательны" }, { status: 400 });
   }
 
+  const error = validateProduct(body);
+  if (error) return Response.json({ error }, { status: 400 });
+
   let slug = slugify(name);
   const existing = await prisma.product.findFirst({ where: { slug } });
   if (existing) {
@@ -40,6 +62,7 @@ export async function POST(request: Request) {
   }
   const product = await prisma.product.create({
     data: {
+      barcode: body.barcode?.trim() || "",
       name, slug, description: description || "", price: Number(price),
       oldPrice: oldPrice ? Number(oldPrice) : null, image: image || "", image2: image2 || "", image3: image3 || "", image4: image4 || "",
       inStock: Number(inStock) || 0, packSize: packSize ? Number(packSize) : null,
@@ -65,6 +88,22 @@ export async function PUT(request: Request) {
     if (!Number.isInteger(body.bulkStock) || body.bulkStock < 0 || body.bulkStock > 2_147_483_647) {
       return Response.json({ error: "Укажите целый неотрицательный остаток" }, { status: 400 });
     }
+    if (body.ids !== undefined || body.expectedStock !== undefined) {
+      const ids: string[] = body.ids;
+      if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+          !ids.every(id => typeof id === "string" && id && Number.isInteger(body.expectedStock?.[id]))) {
+        return Response.json({ error: "Выберите товары и проверьте остатки" }, { status: 400 });
+      }
+      return prisma.$transaction(async tx => {
+        const where = { id: { in: ids } };
+        const rows = await tx.product.findMany({ where, select: { id: true, inStock: true } });
+        if (rows.length !== ids.length || rows.some(row => row.inStock !== body.expectedStock[row.id])) {
+          return Response.json({ error: "Остатки изменились. Обновите список и повторите сверку." }, { status: 409 });
+        }
+        const result = await tx.product.updateMany({ where, data: { inStock: body.bulkStock } });
+        return Response.json({ updated: result.count });
+      });
+    }
     const result = await prisma.product.updateMany({
       data: { inStock: body.bulkStock },
     });
@@ -86,9 +125,14 @@ export async function PUT(request: Request) {
     return Response.json({ error: "Обязательные поля не заполнены" }, { status: 400 });
   }
 
+  const previous = await prisma.product.findUnique({ where: { id }, select: { barcode: true, expirationDate: true } });
+  if (!previous) return Response.json({ error: "Товар не найден" }, { status: 404 });
+  const error = validateProduct(body, previous);
+  if (error) return Response.json({ error }, { status: 400 });
   const product = await prisma.product.update({
     where: { id },
     data: {
+      barcode: body.barcode?.trim(),
       name, description: description || "", price: Number(price),
       oldPrice: oldPrice ? Number(oldPrice) : null, image: image || "",
       ...(image2 !== undefined ? { image2: image2 || "" } : {}), ...(image3 !== undefined ? { image3: image3 || "" } : {}), ...(image4 !== undefined ? { image4: image4 || "" } : {}),

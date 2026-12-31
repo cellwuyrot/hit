@@ -1,3 +1,4 @@
+import { packTotal, saleStock, saleBlockReason } from "./product-rules";
 import { parseOrderDetails, OrderDetailsError } from "@/lib/order-options";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
@@ -53,21 +54,27 @@ async function calculate(tx: Prisma.TransactionClient, userId: string | null, in
   if (!lines.length && !allowEmpty) throw new CheckoutError("Корзина пуста");
   const products = await tx.product.findMany({ where: { id: { in: lines.map(i => i.productId) } } });
   const quantities = new Map<string, number>();
+  for (const line of lines) {
+    quantities.set(line.productId, (quantities.get(line.productId) ?? 0) + line.quantity);
+  }
+  const now = Date.now();
   const items = lines.map(line => {
     const product = products.find(p => p.id === line.productId);
     if (!product) throw new CheckoutError("Товар удалён из каталога. Удалите его из корзины", 409);
-    if (!Number.isFinite(product.price) || product.price < 0) throw new CheckoutError("Некорректная цена товара", 409);
-    if (line.isPack && (!product.packSize || product.packSize <= 1 || line.quantity % product.packSize !== 0)) {
-      throw new CheckoutError(`Количество «${product.name}» должно быть кратно действующей упаковке`, 400);
-    }
-    quantities.set(product.id, (quantities.get(product.id) ?? 0) + line.quantity);
-    // Сохраняем прежнее округление упаковочной скидки до рубля.
-    const lineTotal = line.isPack ? Math.round(product.price * line.quantity * 0.9) : money(product.price * line.quantity);
-    return { ...line, id: `${line.productId}:${line.isPack}`, product, lineTotal };
+    const stock = saleStock(product, now);
+    const invalidPack = line.isPack && (!product.packSize || product.packSize <= 1 || line.quantity % product.packSize !== 0);
+    const unavailable = invalidPack || quantities.get(product.id)! > stock;
+    if (!allowEmpty && invalidPack) throw new CheckoutError(`Количество «${product.name}» должно быть кратно действующей упаковке`, 400);
+    if (!allowEmpty && unavailable) throw new CheckoutError(`Недостаточно товара «${product.name}»: доступно ${stock} шт.`, 409);
+    const unavailableReason = saleBlockReason(product, now) || (invalidPack
+      ? "Упаковка изменилась. Удалите позицию и добавьте товар заново"
+      : unavailable ? "Недостаточный остаток. Доступно " + stock + " шт." : "");
+    const amount = unavailable ? 0 : line.isPack
+      ? packTotal(product.price, line.quantity, product.packSize!)
+      : money(product.price * line.quantity);
+    return { ...line, id: `${line.productId}:${line.isPack}`, product: { ...product, inStock: stock },
+      unavailable, unavailableReason, lineTotal: amount };
   });
-  for (const product of products) {
-    if (!allowEmpty && (quantities.get(product.id) ?? 0) > product.inStock) throw new CheckoutError(`Недостаточно товара «${product.name}»: доступно ${product.inStock} шт.`, 409);
-  }
   const subtotal = money(items.reduce((s, i) => s + i.lineTotal, 0));
   const code = text(codeInput, 64, "Промокод").toUpperCase();
   const promo = code ? await tx.promoCode.findUnique({ where: { code } }) : null;

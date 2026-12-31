@@ -1,4 +1,6 @@
 "use client";
+
+import ProductControl from "@/components/ProductControl";
 import OrderPreferences from "@/components/OrderPreferences";
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
@@ -49,6 +51,7 @@ interface Product {
   image4: string;
   inStock: number;
   expirationDate: string;
+  barcode: string;
   brand: string;
   color: string;
   productType: string;
@@ -150,7 +153,7 @@ function productImageNameKeys(value: string, isFileName = false): string[] {
   return [...new Set([compact(title), compact(slugify(title))].filter(Boolean))];
 }
 
-type TabType = "mail" | "storefront" | "campaigns" | "overview" | "analytics" | "categories" | "products" | "popular" | "slider" | "presentation" | "news" | "orders" | "chats" | "reviews" | "videos" | "callbacks" | "clients" | "synonyms" | "settings" | "site-editor" | "company";
+type TabType = "quality" | "mail" | "storefront" | "campaigns" | "overview" | "analytics" | "categories" | "products" | "popular" | "slider" | "presentation" | "news" | "orders" | "chats" | "reviews" | "videos" | "callbacks" | "clients" | "synonyms" | "settings" | "site-editor" | "company";
 
 interface CallbackItem {
   id: string;
@@ -648,7 +651,7 @@ export default function AdminPage() {
 
   const [prodForm, setProdForm] = useState({
     name: "", description: "", price: "", oldPrice: "", image: "", image2: "", image3: "", image4: "",
-    inStock: "0", packSize: "", expirationDate: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "",
+    inStock: "0", packSize: "", expirationDate: "", barcode: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "",
   });
   const [editingProd, setEditingProd] = useState<Product | null>(null);
   const [selectedProducts, setSelectedProducts] = useState<Set<string>>(new Set());
@@ -836,6 +839,33 @@ export default function AdminPage() {
     fetchData();
   };
 
+  function editProduct(prod: Product) {
+    setActiveTab("products");
+    setEditingProd(prod);
+    setProdForm({
+      name: prod.name,
+      description: prod.description,
+      price: String(prod.price),
+      oldPrice: prod.oldPrice ? String(prod.oldPrice) : "",
+      image: prod.image,
+      image2: prod.image2 || "",
+      image3: prod.image3 || "",
+      image4: prod.image4 || "",
+      inStock: String(prod.inStock),
+      packSize: prod.packSize ? String(prod.packSize) : "",
+      expirationDate: prod.expirationDate || "",
+      barcode: prod.barcode || "",
+      brand: prod.brand,
+      color: prod.color,
+      productType: prod.productType,
+      categoryId: prod.categoryId,
+      isFeatured: prod.isFeatured || false,
+      isWholesale: prod.isWholesale || false,
+      tags: prod.tags || ""
+    });
+    requestAnimationFrame(() => document.getElementById("product-form")?.scrollIntoView({ block: "center" }));
+  }
+
   // Product CRUD
   const saveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -843,7 +873,7 @@ export default function AdminPage() {
     const body = editingProd ? { id: editingProd.id, ...prodForm } : prodForm;
     const result = await fetch("/api/admin/products", { method, headers: hdrs(), body: JSON.stringify(body) });
     if (!result.ok) { alert((await result.json()).error || "Не удалось сохранить товар"); return; }
-    setProdForm({ name: "", description: "", price: "", oldPrice: "", image: "", image2: "", image3: "", image4: "", inStock: "0", packSize: "", expirationDate: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "" });
+    setProdForm({ name: "", description: "", price: "", oldPrice: "", image: "", image2: "", image3: "", image4: "", inStock: "0", packSize: "", expirationDate: "", barcode: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "" });
     setEditingProd(null); fetchData();
   };
 
@@ -1495,13 +1525,13 @@ export default function AdminPage() {
 
   const topCategories = categories.filter((c) => !c.parentId);
   const tabLabels: Record<TabType, string> = {
-    mail: "Почта", storefront: "Главная", campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: "Заявки и звонки", clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
+    mail: "Почта", storefront: "Главная", campaigns: "Рекламные кампании", overview: "Рабочий стол", analytics: "Статистика", categories: "Категории", products: "Товары", quality: "Контроль товаров", popular: "Популярные", slider: "Слайдер", presentation: "Презентация", news: "Новости", orders: `Заказы (${orders.length})`, chats: chatUnread > 0 ? `Чаты (${chatUnread})` : "Чаты", reviews: "Отзывы", videos: "Видео", callbacks: "Заявки и звонки", clients: "Клиенты", synonyms: "Синонимы поиска", "site-editor": "Редактирование сайта", company: "Сведения о компании", settings: "Настройки",
   };
 
   const navGroups: Record<string, TabType[]> = {
     "Обзор": ["overview"],
     "Продажи": ["orders", "clients", "callbacks", "chats", "mail"],
-    "Каталог": ["products", "categories", "reviews", "videos", "synonyms"],
+    "Каталог": ["products", "quality", "categories", "reviews", "videos", "synonyms"],
     "Сайт и продвижение": ["storefront", "campaigns", "popular", "slider", "presentation", "news", "site-editor"],
     "Настройки и аналитика": ["analytics", "company", "settings"],
   };
@@ -1581,6 +1611,10 @@ export default function AdminPage() {
         )}
 
         {/* Products */}
+        {activeTab === "quality" && (
+          <ProductControl products={products} onEdit={editProduct} headers={hdrs()} refresh={fetchData} />
+        )}
+
         {activeTab === "products" && (
           <div className="space-y-6">
             <div className="bg-bg-white rounded-xl border border-border p-5">
@@ -1695,7 +1729,7 @@ export default function AdminPage() {
                             <button onClick={() => searchProduct(prod.name)} className="text-accent hover:underline mr-2" title="Поиск в интернете">
                               <svg className="w-4 h-4 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                             </button>
-                            <button onClick={() => { setEditingProd(prod); setProdForm({ name: prod.name, description: prod.description, price: String(prod.price), oldPrice: prod.oldPrice ? String(prod.oldPrice) : "", image: prod.image, image2: prod.image2 || "", image3: prod.image3 || "", image4: prod.image4 || "", inStock: String(prod.inStock), packSize: prod.packSize ? String(prod.packSize) : "", expirationDate: prod.expirationDate || "", brand: prod.brand, color: prod.color, productType: prod.productType, categoryId: prod.categoryId, isFeatured: prod.isFeatured || false, isWholesale: prod.isWholesale || false, tags: prod.tags || "" }); document.getElementById("product-form")?.scrollIntoView({ block: "center" }); }} className="mr-2 rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15">Изменить</button>
+                            <button onClick={() => editProduct(prod)} className="mr-2 rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15">Изменить</button>
                             <button onClick={() => deleteProduct(prod.id)} className="rounded-lg px-2.5 py-1.5 font-semibold text-danger hover:bg-red-50">Удалить</button>
                           </td>
                         </tr>
@@ -1997,7 +2031,9 @@ export default function AdminPage() {
                   className="border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 <input type="number" placeholder="Кол-во в упаковке" value={prodForm.packSize} onChange={(e) => setProdForm({ ...prodForm, packSize: e.target.value })}
                   className="border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
-                <input type="text" placeholder="Срок годности" value={prodForm.expirationDate} onChange={(e) => setProdForm({ ...prodForm, expirationDate: e.target.value })}
+                <input type="text" inputMode="numeric" placeholder="Штрихкод GTIN" value={prodForm.barcode}
+                  onChange={e => setProdForm({ ...prodForm, barcode: e.target.value })} className="rounded-lg border border-border p-3" />
+                <input type="text" placeholder="Годен до (ДД.ММ.ГГГГ)" value={prodForm.expirationDate} onChange={(e) => setProdForm({ ...prodForm, expirationDate: e.target.value })}
                   className="border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" />
                 <datalist id="existing-brands">{[...new Set(products.map(p => p.brand).filter(Boolean))].sort().map(x => <option key={x} value={x} />)}</datalist>
                 <datalist id="existing-types">{[...new Set(products.map(p => p.productType).filter(Boolean))].sort().map(x => <option key={x} value={x} />)}</datalist>
@@ -2031,7 +2067,7 @@ export default function AdminPage() {
                 </div>
                 <div className="md:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-3">
                   <button type="submit" className="bg-primary hover:bg-primary-dark text-white text-sm px-6 py-2 rounded-lg">{editingProd ? "Сохранить" : "Добавить"}</button>
-                  {editingProd && <button type="button" onClick={() => { setEditingProd(null); setProdForm({ name: "", description: "", price: "", oldPrice: "", image: "", image2: "", image3: "", image4: "", inStock: "0", packSize: "", expirationDate: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "" }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
+                  {editingProd && <button type="button" onClick={() => { setEditingProd(null); setProdForm({ name: "", description: "", price: "", oldPrice: "", image: "", image2: "", image3: "", image4: "", inStock: "0", packSize: "", expirationDate: "", barcode: "", brand: "", color: "", productType: "", categoryId: "", isFeatured: false, isWholesale: false, tags: "" }); }} className="px-4 bg-bg-light text-text-gray text-sm py-2 rounded-lg">Отмена</button>}
                   <label className="flex items-center gap-2 text-sm cursor-pointer sm:ml-auto border border-yellow-300 bg-yellow-50 rounded-lg px-3 py-2">
                     <input type="checkbox" checked={prodForm.isFeatured} onChange={(e) => setProdForm({ ...prodForm, isFeatured: e.target.checked })} className="accent-yellow-500 w-4 h-4" />
                     <svg className="w-4 h-4 text-yellow-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>

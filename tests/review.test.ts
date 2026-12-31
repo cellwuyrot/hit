@@ -19,7 +19,7 @@ const req = (data: unknown, method = "POST", auth = true) => new Request("http:/
 let categoryId: string, productId: string, userId: string;
 before(async () => {
   const c = await prisma.category.create({ data: { name: "Кофе", slug: "coffee" } }); categoryId = c.id;
-  const p = await prisma.product.create({ data: { name: "Товар", slug: "old-product", price: 100, inStock: 7, categoryId, code: "SKU1", packSize: 4, tags: "тест", isWholesale: true, isImported: true, expirationDate: "2027" } }); productId = p.id;
+  const p = await prisma.product.create({ data: { name: "Товар", slug: "old-product", price: 100, inStock: 7, categoryId, code: "SKU1", packSize: 4, tags: "тест", isWholesale: true, isImported: true, expirationDate: "2099-12-31" } }); productId = p.id;
   const u = await prisma.user.create({ data: { email: "buyer@example.test", password: await bcrypt.hash("password", 10) } }); userId = u.id;
   await prisma.admin.create({ data: { username: "staff", password: await bcrypt.hash("secret-password", 10) } });
 });
@@ -67,7 +67,7 @@ test("Непустая категория и товар из заказа защ
 test("Популярный товар не сбрасывает упаковку, теги, опт и импорт", async () => {
   assert.equal((await productPUT(req({ id: productId, featuredOnly: true, isFeatured: true }, "PUT"))).status, 200);
   const p = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
-  assert.equal(p.packSize, 4); assert.equal(p.tags, "тест"); assert.equal(p.isWholesale, true); assert.equal(p.isImported, true); assert.equal(p.expirationDate, "2027");
+  assert.equal(p.packSize, 4); assert.equal(p.tags, "тест"); assert.equal(p.isWholesale, true); assert.equal(p.isImported, true); assert.equal(p.expirationDate, "2099-12-31");
 });
 test("Сортировка по просмотрам работает на каталоге больше лимита параметров SQLite", async () => {
   const prefix = "popularity-fixture-";

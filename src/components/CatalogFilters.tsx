@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { catalogFilterParams, filterPrice } from "@/lib/storefront-navigation";
 
 interface FiltersProps {
   brands: string[];
@@ -49,50 +50,22 @@ export default function CatalogFilters({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [priceFrom, setPriceFrom] = useState(
-    Number(searchParams.get("priceFrom")) || minPrice
-  );
-  const [priceTo, setPriceTo] = useState(
-    Number(searchParams.get("priceTo")) || maxPrice
-  );
-  const [displayPriceTo, setDisplayPriceTo] = useState(priceTo);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleRangeChange = useCallback((value: number) => {
-    setDisplayPriceTo(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setPriceTo(value), 150);
-  }, []);
-  const [selectedBrands, setSelectedBrands] = useState<string[]>(
-    searchParams.get("brands")?.split(",").filter(Boolean) || []
-  );
-  const [selectedTypes, setSelectedTypes] = useState<string[]>(
-    searchParams.get("types")?.split(",").filter(Boolean) || []
-  );
-  const [selectedColors, setSelectedColors] = useState<string[]>(
-    searchParams.get("colors")?.split(",").filter(Boolean) || []
-  );
+  const [priceFrom, setPriceFrom] = useState(filterPrice(searchParams.get("priceFrom"), minPrice));
+  const [priceTo, setPriceTo] = useState(filterPrice(searchParams.get("priceTo"), maxPrice));
+  const [selectedBrands, setSelectedBrands] = useState<string[]>(searchParams.get("brands")?.split(",").filter(Boolean) || []);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>(searchParams.get("types")?.split(",").filter(Boolean) || []);
+  const [selectedColors, setSelectedColors] = useState<string[]>(searchParams.get("colors")?.split(",").filter(Boolean) || []);
 
   const applyFilters = () => {
-    const params = new URLSearchParams();
-    if (priceFrom > minPrice) params.set("priceFrom", String(priceFrom));
-    if (priceTo < maxPrice) params.set("priceTo", String(priceTo));
-    if (selectedBrands.length > 0) params.set("brands", selectedBrands.join(","));
-    if (selectedTypes.length > 0) params.set("types", selectedTypes.join(","));
-    if (selectedColors.length > 0) params.set("colors", selectedColors.join(","));
-    const sort = searchParams.get("sort");
-    if (sort) params.set("sort", sort);
-    const query = params.toString();
-    router.push(`?${query}`);
+    const params = catalogFilterParams(searchParams, { priceFrom, priceTo, minPrice, maxPrice,
+      brands: selectedBrands, types: selectedTypes, colors: selectedColors });
+    router.push("?" + params);
   };
 
   const resetFilters = () => {
-    setPriceFrom(minPrice);
-    setPriceTo(maxPrice);
-    setSelectedBrands([]);
-    setSelectedTypes([]);
-    setSelectedColors([]);
-    router.push("?");
+    setPriceFrom(minPrice); setPriceTo(maxPrice);
+    setSelectedBrands([]); setSelectedTypes([]); setSelectedColors([]);
+    router.push("?" + catalogFilterParams(searchParams));
   };
 
   const toggleFilter = (
@@ -108,14 +81,15 @@ export default function CatalogFilters({
   };
 
   return (
-    <aside className="bg-bg-white rounded-xl border border-border p-5">
+    <aside aria-label="Фильтры каталога" className="bg-bg-white rounded-xl border border-border p-5">
       <h3 className="font-bold text-text-dark mb-4">Фильтр по параметрам</h3>
 
       {/* Price range */}
-      <FilterSection title="Розничная" defaultOpen={true}>
+      <FilterSection title="Цена за штуку, ₽" defaultOpen={true}>
         <div className="flex items-center gap-2 mb-2">
           <input
             type="number"
+            aria-label="Цена от" min={0}
             value={priceFrom}
             onChange={(e) => setPriceFrom(Number(e.target.value))}
             className="w-full border border-border rounded-md px-2 py-1.5 text-sm focus:outline-none focus:border-primary"
@@ -123,6 +97,7 @@ export default function CatalogFilters({
           <span className="text-text-gray">—</span>
           <input
             type="number"
+            aria-label="Цена до" min={0}
             value={priceTo}
             onChange={(e) => setPriceTo(Number(e.target.value))}
             className="w-full border border-border rounded-md px-2 py-1.5 text-sm focus:outline-none focus:border-primary"
@@ -132,8 +107,8 @@ export default function CatalogFilters({
           type="range"
           min={minPrice}
           max={maxPrice}
-          value={displayPriceTo}
-          onChange={(e) => handleRangeChange(Number(e.target.value))}
+          value={priceTo}
+          onChange={(e) => setPriceTo(Number(e.target.value))}
           className="w-full accent-primary"
         />
         <div className="flex justify-between text-xs text-text-light">

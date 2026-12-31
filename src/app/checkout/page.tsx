@@ -5,17 +5,17 @@ import Footer from "@/components/Footer";
 import Link from "next/link";
 import { useState, useEffect, useRef, startTransition } from "react";
 import { useCheckoutCart } from "@/components/useCheckoutCart";
-import { CONTACT_METHODS, DELIVERY_METHODS, PICKUP_ADDRESS, parseOrderDetails } from "@/lib/order-options";
+import { CONTACT_METHODS, DELIVERY_METHODS, PICKUP_ADDRESS, DEFAULT_DELIVERY_TERMS, parseOrderDetails } from "@/lib/order-options";
 import { readGuestCart, writeGuestCart } from "@/lib/guest-cart";
 
 const inputClass = "w-full min-h-11 border border-border rounded-lg px-4 py-2.5 bg-white focus:border-primary";
 const labelClass = "text-sm font-medium text-text-dark mb-1.5 block";
 
 export default function CheckoutPage() {
-  const { items, token, loading: cartLoading, error: cartError, subtotal, discount, total, promoCode: appliedCode, applyPromo, removePromo } = useCheckoutCart();
+  const { items, hasUnavailable, canCheckout, token, loading: cartLoading, error: cartError, subtotal, discount, total, promoCode: appliedCode, applyPromo, removePromo } = useCheckoutCart();
   const [promoCode, setPromoCode] = useState("");
-  const [deliveryTerms, setDeliveryTerms] = useState("Стоимость и условия доставки уточнит менеджер. Тариф доставки не входит в сумму товаров.");
-  useEffect(() => { fetch("/api/pages?slug=delivery_terms").then(r => r.ok ? r.json() : null).then(p => { if (p?.content) setDeliveryTerms(p.content); }).catch(() => {}); }, []);
+  const [deliveryTerms, setDeliveryTerms] = useState(DEFAULT_DELIVERY_TERMS);
+  useEffect(() => { fetch("/api/pages?slug=delivery_terms").then(r => r.ok ? r.json() : null).then(p => { if (typeof p?.content === "string" && p.content.trim()) setDeliveryTerms(p.content.trim()); }).catch(() => {}); }, []);
   const [form, setForm] = useState({ name: "", phone: "", address: "", comment: "", email: "", contactMethod: "phone", contactDetails: "", deliveryMethod: "cdek" });
   const isPickup = form.deliveryMethod === "pickup";
   const [error, setError] = useState("");
@@ -32,6 +32,7 @@ export default function CheckoutPage() {
   useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
 
   const handleSubmit = async () => {
+    if (loading || !canCheckout) return;
     setError("");
     try { parseOrderDetails(form); }
     catch (e) { setError(e instanceof Error ? e.message : "Проверьте данные заказа"); return; }
@@ -60,6 +61,7 @@ export default function CheckoutPage() {
     <h1 className="text-3xl sm:text-4xl font-bold text-text-dark mb-2">Оформление заказа</h1>
     <p className="text-text-gray mb-6">Заполните данные и проверьте состав заказа.</p>
     {cartError && <p role="alert" className="text-danger mb-4">{cartError}</p>}
+    {hasUnavailable && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-danger">В заказе есть недоступные позиции. <Link href="/cart" className="underline">Вернитесь в корзину</Link>, удалите их или уменьшите количество.</p>}
     {cartLoading && <p className="text-text-gray mb-4">Загрузка корзины...</p>}
     {!cartLoading && (items.length === 0 ? <div className="bg-white rounded-xl border border-border p-8 text-center"><p className="text-text-gray mb-4">Корзина пуста</p><Link href="/catalog" className="text-primary font-medium">Перейти в каталог →</Link></div> : <form noValidate onSubmit={e => { e.preventDefault(); void handleSubmit(); }} className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)] gap-5 items-start">
       <div className="space-y-4">
@@ -77,10 +79,10 @@ export default function CheckoutPage() {
           <div><label className={labelClass} htmlFor="checkout-comment">Комментарий к заказу (необязательно)</label><textarea id="checkout-comment" maxLength={2000} placeholder="Пожелания к заказу или доставке" value={form.comment} onChange={e => setForm({ ...form, comment: e.target.value })} className={inputClass} rows={2} /></div>
         </div></section>
       </div>
-      <aside className="bg-white rounded-xl border border-border p-5 sm:p-6 lg:sticky lg:top-4"><div className="flex items-center justify-between gap-3 mb-4"><h2 className="text-lg font-bold">Ваш заказ</h2><Link href="/cart" className="text-primary text-sm">Изменить</Link></div><div className="space-y-3 text-sm mb-5">{items.map(item => <div key={item.id} className="flex justify-between gap-3 border-b border-border pb-3"><span>{item.product.name} × {item.quantity}{item.isPack ? " (упаковка)" : ""}</span><strong className="whitespace-nowrap">{item.lineTotal.toLocaleString("ru-RU")} ₽</strong></div>)}</div>
+      <aside className="bg-white rounded-xl border border-border p-5 sm:p-6 lg:sticky lg:top-4"><div className="flex items-center justify-between gap-3 mb-4"><h2 className="text-lg font-bold">Ваш заказ</h2><Link href="/cart" className="text-primary text-sm">Изменить</Link></div><div className="space-y-3 text-sm mb-5">{items.map(item => <div key={item.id} className="flex justify-between gap-3 border-b border-border pb-3"><span>{item.product.name} × {item.quantity}{item.isPack ? " (упаковка)" : ""}</span><strong className="whitespace-nowrap">{item.unavailable ? "Недоступен" : item.lineTotal.toLocaleString("ru-RU") + " ₽"}</strong></div>)}</div>
         <div className="mb-5"><label htmlFor="checkout-promo" className={labelClass}>Промокод</label><div className="flex gap-2"><input id="checkout-promo" value={promoCode} onChange={e => setPromoCode(e.target.value)} placeholder="Введите промокод" className="min-w-0 flex-1 border border-border rounded-lg px-3 py-2 text-sm" /><button type="button" disabled={cartLoading || !promoCode.trim()} onClick={() => void applyPromo(promoCode.trim())} className="bg-primary text-white px-3 py-2 rounded-lg text-sm disabled:opacity-50">Применить</button></div>{appliedCode && <button type="button" onClick={() => { void removePromo(); setPromoCode(""); }} className="text-primary text-sm mt-2">Убрать «{appliedCode}»</button>}</div>
-        <div className="flex justify-between text-sm mb-3"><span>Сумма товаров:</span><span>{subtotal.toLocaleString("ru-RU")} ₽</span></div>{discount > 0 && <div className="flex justify-between text-sm text-success mb-3"><span>Скидка по промокоду</span><span>−{discount.toLocaleString("ru-RU")} ₽</span></div>}<div className="flex justify-between text-sm text-text-gray mb-3"><span>Доставка</span><span>{isPickup ? "Самовывоз" : "Уточняется"}</span></div><div className="border-t border-border pt-4 flex justify-between font-bold text-lg"><span>Итого за товары:</span><span>{total.toLocaleString("ru-RU")} ₽</span></div><p className="text-xs text-text-gray mt-2">Стоимость доставки не включена в сумму товаров.</p>
-        <button type="submit" disabled={loading || cartLoading || items.length === 0} className="w-full min-h-11 mt-5 bg-primary text-white py-3 rounded-lg hover:bg-primary-dark font-semibold disabled:opacity-50">{loading ? "Оформляем..." : "Подтвердить заказ"}</button>
+        <div className="flex justify-between text-sm mb-3"><span>Сумма товаров:</span><span>{subtotal.toLocaleString("ru-RU")} ₽</span></div>{discount > 0 && <div className="flex justify-between text-sm text-success mb-3"><span>Скидка по промокоду</span><span>−{discount.toLocaleString("ru-RU")} ₽</span></div>}<div className="flex justify-between text-sm text-text-gray mb-3"><span>Доставка</span><span>{isPickup ? "Самовывоз" : "Рассчитывается отдельно"}</span></div><div className="border-t border-border pt-4 flex justify-between font-bold text-lg"><span>Итого за товары:</span><span>{total.toLocaleString("ru-RU")} ₽</span></div><p className="text-xs text-text-gray mt-2">Стоимость доставки не включена в сумму товаров.</p>
+        <button type="submit" disabled={loading || !canCheckout} className="w-full min-h-11 mt-5 bg-primary text-white py-3 rounded-lg hover:bg-primary-dark font-semibold disabled:opacity-50">{loading ? "Оформляем..." : "Подтвердить заказ"}</button>
       </aside>
     </form>)}
   </div></main><Footer /></>;

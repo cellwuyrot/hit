@@ -100,16 +100,13 @@ export function getCategoryPath(
   category: { slug: string; parent?: { slug: string } | null },
 ): string {
   if (category.parent) {
-    return `/catalog/${category.parent.slug}/${category.slug}`;
+    return `/catalog/${encodeURIComponent(category.parent.slug)}/${encodeURIComponent(category.slug)}`;
   }
-  return `/catalog/${category.slug}`;
+  return `/catalog/${encodeURIComponent(category.slug)}`;
 }
 
 export function getCategoryUrl(
   category: { slug: string; parent?: { slug: string } | null },
 ): string {
-  if (category.parent) {
-    return `https://tophitt.ru/catalog/${category.parent.slug}/${category.slug}`;
-  }
-  return `https://tophitt.ru/catalog/${category.slug}`;
+  return "https://tophitt.ru" + getCategoryPath(category);
 }

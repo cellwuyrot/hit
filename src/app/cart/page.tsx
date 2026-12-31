@@ -6,6 +6,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect, startTransition } from "react";
 import { useCheckoutCart, type CheckoutCartItem as CartItem } from "@/components/useCheckoutCart";
+import { useStorefrontDepartment } from "@/components/useStorefrontDepartment";
+import { productHref } from "@/lib/storefront-navigation";
+import { packTotal } from "@/lib/product-rules";
 
 interface RecommendedProduct {
   id: string;
@@ -15,11 +18,13 @@ interface RecommendedProduct {
   oldPrice?: number | null;
   image: string;
   inStock: number;
+  packSize: number | null;
   category: { slug: string; name: string };
 }
 
 export default function CartPage() {
-  const { items, loading, error, subtotal, discount: discountAmount, total, promoCode: appliedCode, updateQty, removeItem, applyPromo: checkPromo, removePromo, clearCart } = useCheckoutCart();
+  const department = useStorefrontDepartment();
+  const { items, hasUnavailable, canCheckout, loading, error, subtotal, discount: discountAmount, total, promoCode: appliedCode, updateQty, removeItem, applyPromo: checkPromo, removePromo, clearCart } = useCheckoutCart();
   const [recommendations, setRecommendations] = useState<RecommendedProduct[]>([]);
   const [promoCode, setPromoCode] = useState("");
 
@@ -28,16 +33,19 @@ export default function CartPage() {
     const categoryIds = [...new Set(items.map((i) => i.product.categoryId).filter(Boolean))];
     const excludeIds = items.map((i) => i.productId);
     const params = new URLSearchParams();
+    params.set("mode", department);
+    const controller = new AbortController();
     params.set("recommend", "cart");
     if (categoryIds.length > 0) params.set("categories", categoryIds.join(","));
     params.set("exclude", excludeIds.join(","));
     params.set("limit", "4");
 
-    fetch(`/api/products/recommend?${params}`)
+    fetch(`/api/products/recommend?${params}`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : [])
-      .then((data) => startTransition(() => setRecommendations(Array.isArray(data) ? data : data ? [data] : [])))
+      .then((data) => { if (!controller.signal.aborted) startTransition(() => setRecommendations(Array.isArray(data) ? data : data ? [data] : [])); })
       .catch(() => {});
-  }, [items]);
+    return () => controller.abort();
+  }, [items, department]);
 
   const commitQtyInput = (item: CartItem, input: HTMLInputElement, isPack: boolean) => {
     const currentDisplay = isPack
@@ -77,7 +85,7 @@ export default function CartPage() {
           {!loading && items.length === 0 && (
             <div className="bg-bg-white rounded-xl border border-border p-8 text-center">
               <p className="text-text-gray mb-4">Корзина пуста</p>
-              <Link href="/catalog" className="inline-block bg-primary text-white px-6 py-2.5 rounded-lg hover:bg-primary-dark transition-colors font-medium">
+              <Link href={department === "wholesale" ? "/wholesale#wholesale-assortment" : "/catalog"} className="inline-block bg-primary text-white px-6 py-2.5 rounded-lg hover:bg-primary-dark transition-colors font-medium">
                 Перейти в каталог
               </Link>
             </div>
@@ -92,6 +100,7 @@ export default function CartPage() {
                       <div className="w-12 h-12 sm:w-16 sm:h-16 bg-bg-light rounded-lg flex items-center justify-center text-xl flex-shrink-0 overflow-hidden relative">{item.product.image ? <Image src={item.product.image} unoptimized={/^https?:/.test(item.product.image)} alt="" fill sizes="64px" className="object-contain" /> : <span aria-hidden="true">▧</span>}</div>
                       <div className="flex-1 min-w-0">
                         <h3 className="font-medium text-text-dark text-sm sm:text-base truncate">{item.product.name}</h3>
+                        {item.unavailable && <p role="status" className="text-sm text-danger">{item.unavailableReason}</p>}
                         <p className="text-xs sm:text-sm text-text-gray">
                           {item.isPack
                             ? `🟢 ${item.product.packSize ? Math.round(item.quantity / item.product.packSize) : 1} уп. × ${item.product.packSize || item.quantity} шт. = ${item.quantity} шт. — скидка 10%`
@@ -145,7 +154,7 @@ export default function CartPage() {
                           <button onClick={() => updateQty(item.productId, item.quantity + 1, false)} className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-border flex items-center justify-center hover:bg-bg-light text-sm">+</button>
                         </div>
                       )}
-                      <p className={`font-bold text-sm sm:text-base ${item.isPack ? "text-green-600" : "text-primary"}`}>{getItemPrice(item).toLocaleString("ru-RU")} ₽</p>
+                      <p className={`font-bold text-sm sm:text-base ${item.isPack ? "text-green-600" : "text-primary"}`}>{item.unavailable ? "Недоступен" : getItemPrice(item).toLocaleString("ru-RU") + " ₽"}</p>
                     </div>
                   </div>
                 ))}
@@ -187,34 +196,34 @@ export default function CartPage() {
                     </div>
                   )}
                   <div className="border-t border-border pt-2 flex justify-between">
-                    <span className="text-lg font-bold text-text-dark">Итого</span>
+                    <span className="text-lg font-bold text-text-dark">Итого за товары</span>
                     <span className="text-lg font-bold text-text-dark">{total.toLocaleString("ru-RU")} ₽</span>
                   </div>
                 </div>
-                <Link href="/checkout" className="block w-full bg-accent hover:bg-accent-dark text-white px-8 py-3 rounded-lg transition-colors font-medium text-lg text-center">
-                  Оформить заказ
-                </Link>
+                <p className="mb-3 text-xs text-text-gray">Стоимость доставки рассчитывается отдельно и не включена в сумму товаров.</p>
+                {hasUnavailable && <p role="alert" className="mb-3 text-sm text-danger">Удалите недоступные товары или уменьшите количество перед оформлением. В сумму включены только доступные позиции.</p>}
+                {!canCheckout ? <button disabled className="w-full rounded-lg bg-gray-200 px-8 py-3 text-lg text-text-gray">Оформить заказ</button> : <Link href="/checkout" className="block w-full bg-accent hover:bg-accent-dark text-white px-8 py-3 rounded-lg transition-colors font-medium text-lg text-center">Оформить заказ</Link>}
               </div>
               {recommendations.length > 0 && (
                 <div className="mt-6 sm:mt-8">
                   <h2 className="text-base sm:text-lg font-bold text-text-dark mb-3 sm:mb-4">Вам также может понравиться</h2>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
                     {recommendations.map((rec) => (
-                      <Link key={rec.id} href={`/product/${rec.slug}`} className="bg-bg-white rounded-xl border border-border p-3 hover:shadow-lg transition-shadow group">
+                      <Link key={rec.id} href={productHref(rec.slug, department)} className="bg-bg-white rounded-xl border border-border p-3 hover:shadow-lg transition-shadow group">
                         <div className="relative aspect-square mb-2 bg-bg-light rounded-lg flex items-center justify-center overflow-hidden">
                           {rec.image ? (
                             <Image src={rec.image} unoptimized={/^https?:/.test(rec.image)} alt={rec.name} fill className="object-contain p-2 group-hover:scale-105 transition-transform" />
                           ) : (
                             <div className="text-text-light text-2xl">📦</div>
                           )}
-                          {rec.oldPrice && (
+                          {department === "retail" && rec.oldPrice && rec.oldPrice > rec.price && (
                             <span className="absolute top-1 left-1 bg-danger text-white text-xs font-bold px-1.5 py-0.5 rounded">
                               -{Math.round(((rec.oldPrice - rec.price) / rec.oldPrice) * 100)}%
                             </span>
                           )}
                         </div>
                         <h3 className="text-xs font-medium text-text-dark line-clamp-2 mb-1 group-hover:text-primary transition-colors">{rec.name}</h3>
-                        <p className="text-sm font-bold text-text-dark">{rec.price.toLocaleString("ru-RU")} ₽</p>
+                        <p className="text-sm font-bold text-text-dark">{(department === "wholesale" ? packTotal(rec.price, rec.packSize!) : rec.price).toLocaleString("ru-RU")} ₽{department === "wholesale" ? " / упаковка" : " / шт."}</p>
                         <p className="text-xs text-text-gray">{rec.category.name}</p>
                       </Link>
                     ))}

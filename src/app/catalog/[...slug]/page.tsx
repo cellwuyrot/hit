@@ -1,5 +1,4 @@
 import CatalogPills from "@/components/CatalogPills";
-import { catalogFacet } from "@/lib/catalog-labels";
 import CatalogSort from "@/components/CatalogSort";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -9,17 +8,24 @@ import MobileFilterDrawer from "@/components/MobileFilterDrawer";
 import Pagination, { PER_PAGE } from "@/components/Pagination";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { productBrand, withSaleStock } from "@/lib/product-rules";
+import { notFound, permanentRedirect } from "next/navigation";
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { getCategoryPath } from "@/lib/slugify";
 import { InlineCategoryName, InlineCategorySeoText } from "@/components/InlineCategoryHeader";
+import { readCatalogListing } from "@/lib/catalog-listing";
+import { catalogPage, pageExists, catalogOrder, listingHref, listingMetadata, listingSeo } from "@/lib/catalog-seo";
+import { productStructuredData } from "@/lib/product-structured-data";
+import { catalogHref, productHref, singleSearchParams, type CatalogQuery } from "@/lib/storefront-navigation";
+import { readDeliveryTerms } from "@/lib/delivery";
 
 
 export const revalidate = 60;
 
-async function resolveCategory(slugSegments: string[]) {
+const resolveCategory = cache(async (slugPath: string) => {
+  const slugSegments = slugPath.split("/");
   const leafSlug = slugSegments[slugSegments.length - 1];
   const category = await prisma.category.findUnique({
     where: { slug: leafSlug },
@@ -35,26 +41,34 @@ async function resolveCategory(slugSegments: string[]) {
     return null;
   }
   return category;
+});
+
+async function prepareCategory(slug: string[], rawQuery: CatalogQuery, query: Record<string, string | undefined>) {
+  const category = await resolveCategory(slug.join("/"));
+  if (!category) notFound();
+  const categoryPath = getCategoryPath(category);
+  if (slug.length === 1 && category.parent) permanentRedirect(listingHref(categoryPath, rawQuery));
+  const page = catalogPage(query.page);
+  if (page === null) notFound();
+  const listing = await readCatalogListing(JSON.stringify(query), JSON.stringify([category.id, ...category.children.map(child => child.id)]));
+  if (!pageExists(page, listing.totalCount)) notFound();
+  return { category, categoryPath, page, listing };
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const category = await resolveCategory(slug);
-  if (!category) return {};
-  const canonicalPath = getCategoryPath(category);
-  const title = category.metaTitle || `${category.name} — купить в ТОПХИТ`;
-  const description = category.metaDescription || `Купить ${category.name} в магазине ТОПХИТ. Широкий ассортимент, выгодные цены, доставка по Москве и МО.`;
-  return {
-    title,
-    description,
-    openGraph: { title, description, locale: "ru_RU", type: "website", url: `https://tophitt.ru${canonicalPath}` },
-    alternates: { canonical: `https://tophitt.ru${canonicalPath}` },
-  };
+  const rawQuery = await searchParams;
+  const query = singleSearchParams(rawQuery);
+  const { category, categoryPath, page, listing } = await prepareCategory(slug, rawQuery, query);
+  const title = category.metaTitle || category.name + " — купить в ТОПХИТ";
+  const description = category.metaDescription || "Купить " + category.name + " в магазине ТОПХИТ. Цены, наличие и характеристики товаров. Доставка и самовывоз.";
+  const metadata = listingMetadata(categoryPath, query, page, title, description);
+  return { ...metadata, robots: { index: listing.products.length > 0 && listingSeo(categoryPath, query, page).index, follow: true } };
 }
 
 interface PageProps {
   params: Promise<{ slug: string[] }>;
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<CatalogQuery>;
 }
 
 async function CategoryContent({
@@ -64,57 +78,22 @@ async function CategoryContent({
   slugSegments: string[];
   searchParams: Record<string, string | undefined>;
 }) {
-  const category = await resolveCategory(slugSegments);
+  const category = await resolveCategory(slugSegments.join("/"));
   if (!category) notFound();
 
   const categoryPath = getCategoryPath(category);
 
+  const search = searchParams.search?.trim();
   const sort = searchParams.sort || "popular";
-  const fromValue = Number(searchParams.priceFrom);
-  const toValue = Number(searchParams.priceTo);
-  const priceFrom = searchParams.priceFrom && Number.isFinite(fromValue) && fromValue >= 0 ? fromValue : undefined;
-  const priceTo = searchParams.priceTo && Number.isFinite(toValue) && toValue >= 0 ? toValue : undefined;
-  const brands = searchParams.brands?.split(",").filter(Boolean);
-  const types = searchParams.types?.split(",").filter(Boolean);
-  const colors = searchParams.colors?.split(",").filter(Boolean);
-
-  const childIds = category.children.map((c) => c.id);
-  const catIds = [category.id, ...childIds];
-  const where: Record<string, unknown> = { categoryId: { in: catIds } };
-  if (searchParams.collection === "stock") where.inStock = { gt: 0 };
-  if (searchParams.collection === "sale") where.oldPrice = { gt: prisma.product.fields.price };
-  if (searchParams.collection === "new") where.createdAt = { gte: new Date(new Date().getTime() - 7 * 24 * 60 * 60 * 1000) };
-  if (priceFrom !== undefined || priceTo !== undefined) {
-    where.price = {};
-    if (priceFrom !== undefined) (where.price as Record<string, number>).gte = priceFrom;
-    if (priceTo !== undefined) (where.price as Record<string, number>).lte = priceTo;
-  }
-  const catProducts = await prisma.product.findMany({ where: { categoryId: { in: catIds } }, select: { brand: true, productType: true, color: true, price: true, inStock: true } });
-  const brandFacet = catalogFacet(catProducts.map((p) => p.brand), brands);
-  const typeFacet = catalogFacet(catProducts.map((p) => p.productType), types);
-  if (brandFacet.matches.length) where.brand = { in: brandFacet.matches };
-  if (typeFacet.matches.length) where.productType = { in: typeFacet.matches };
-  if (colors && colors.length > 0) where.color = { in: colors };
-
-  let orderBy: Record<string, string> = {};
-  switch (sort) {
-    case "price_asc": orderBy = { price: "asc" }; break;
-    case "price_desc": orderBy = { price: "desc" }; break;
-    case "name": orderBy = { name: "asc" }; break;
-    default: orderBy = { createdAt: "desc" };
-  }
-
-  const page = Math.max(1, parseInt(searchParams.page || "1", 10) || 1);
+  const { where, products: catProducts, brandFacet, typeFacet, totalCount, now } = await readCatalogListing(
+    JSON.stringify(searchParams), JSON.stringify([category.id, ...category.children.map(child => child.id)]),
+  );
+  const page = catalogPage(searchParams.page)!;
   const skip = (page - 1) * PER_PAGE;
-
-  const [totalCount, rawProducts] = await Promise.all([
-    prisma.product.count({ where }),
-    prisma.product.findMany({ where, orderBy, include: { category: { include: { parent: true } } }, take: PER_PAGE, skip }),
-  ]);
-
-  const products = sort === "name"
-    ? [...rawProducts].sort((a, b) => a.name.localeCompare(b.name, "ru"))
-    : rawProducts;
+  const rawProducts = await prisma.product.findMany({
+    where, orderBy: catalogOrder(sort), include: { category: { include: { parent: true } } }, take: PER_PAGE, skip,
+  });
+  const products = rawProducts.map(product => withSaleStock(product, now));
 
   const allBrands = brandFacet.labels;
   const allTypes = typeFacet.labels;
@@ -125,9 +104,10 @@ async function CategoryContent({
 
   const minCatPrice = catProducts.length ? Math.min(...catProducts.map((p) => p.price)) : 0;
   const maxCatPrice = catProducts.length ? Math.max(...catProducts.map((p) => p.price)) : 0;
-  const brandsInCat = allBrands;
+  const brandsInCat = [...new Set(catProducts.filter(product => product.inStock > 0).map(product => productBrand(product.brand)).filter(Boolean))];
   const inStockCount = catProducts.filter((p) => p.inStock > 0).length;
 
+  const deliveryTerms = await readDeliveryTerms();
   const faqItems: { q: string; a: string }[] = [
     {
       q: `Сколько стоит ${category.name.toLowerCase()} в ТОПХИТ?`,
@@ -141,7 +121,7 @@ async function CategoryContent({
     },
     {
       q: `Как заказать ${category.name.toLowerCase()} с доставкой?`,
-      a: "Добавьте товары в корзину и оформите заказ. Стоимость и условия доставки уточнит менеджер. Также доступен самовывоз.",
+      a: "Добавьте товары в корзину и оформите заказ. " + deliveryTerms + " Также доступен самовывоз.",
     },
   ];
 
@@ -160,37 +140,22 @@ async function CategoryContent({
     "@type": "CollectionPage",
     name: category.name,
     description: category.metaDescription || `Купить ${category.name} в магазине ТОПХИТ`,
-    url: `https://tophitt.ru${categoryPath}`,
+    url: listingSeo(categoryPath, searchParams, page).canonical,
     mainEntity: {
       "@type": "ItemList",
       numberOfItems: totalCount,
       itemListElement: products.map((p, i) => ({
         "@type": "ListItem",
         position: skip + i + 1,
-        url: `https://tophitt.ru/product/${p.slug}`,
-        item: {
-          "@type": "Product",
-          name: p.name,
-          description: p.description || `${p.name}${p.brand ? ` от ${p.brand}` : ""} — купить в ТОПХИТ. ${category.name}.`,
-          url: `https://tophitt.ru/product/${p.slug}`,
-          image: p.image || undefined,
-          brand: { "@type": "Brand", name: p.brand || category.name || "ТОПХИТ" },
-          offers: {
-            "@type": "Offer",
-            priceCurrency: "RUB",
-            price: p.price,
-            availability: p.inStock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-            itemCondition: "https://schema.org/NewCondition",
-
-          },
-        },
+        url: "https://tophitt.ru" + productHref(p.slug),
+        item: productStructuredData(p),
       })),
     },
   };
 
   const breadcrumbItems = [
-    { label: "Каталог", href: "/catalog" },
-    ...(category.parent ? [{ label: category.parent.name, href: `/catalog/${category.parent.slug}` }] : []),
+    { label: "Каталог", href: catalogHref("/catalog", searchParams) },
+    ...(category.parent ? [{ label: category.parent.name, href: catalogHref(`/catalog/${category.parent.slug}`, searchParams) }] : []),
     { label: category.name },
   ];
 
@@ -206,7 +171,7 @@ async function CategoryContent({
       {category.children.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-6">
           {category.children.map((sub) => (
-            <Link key={sub.id} href={`/catalog/${category.slug}/${sub.slug}`}
+            <Link key={sub.id} href={catalogHref(`/catalog/${category.slug}/${sub.slug}`, searchParams)}
               className="px-4 py-2 bg-bg-white border border-border rounded-lg text-sm text-text-gray hover:text-primary hover:border-primary/30 transition-colors">
               {sub.name}
             </Link>
@@ -217,6 +182,7 @@ async function CategoryContent({
       <div className="flex gap-6">
         <div className="hidden lg:block w-60 flex-shrink-0">
           <CatalogFilters
+            key={category.id + JSON.stringify(searchParams)}
             brands={allBrands}
             productTypes={allTypes}
             colors={allColors}
@@ -227,10 +193,10 @@ async function CategoryContent({
 
         <div className="flex-1 min-w-0">
           <CatalogPills params={searchParams} />
-          <div className="lg:hidden mb-4"><MobileFilterDrawer brands={allBrands} productTypes={allTypes} colors={allColors} minPrice={minPrice} maxPrice={maxPrice} /></div>
+          <div className="lg:hidden mb-4"><MobileFilterDrawer key={category.id + JSON.stringify(searchParams)} brands={allBrands} productTypes={allTypes} colors={allColors} minPrice={minPrice} maxPrice={maxPrice} /></div>
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <p className="text-sm text-text-gray">
-              {"Подобрано: "}
+              {search ? <span>Поиск: «{search}» — </span> : null}{"Подобрано: "}
               <strong className="text-text-dark">{totalCount}{" товаров"}</strong>
               {Math.ceil(totalCount / PER_PAGE) > 1 ? <span className="text-text-light">{` (стр. ${page} из ${Math.ceil(totalCount / PER_PAGE)})`}</span> : null}
             </p>
@@ -270,7 +236,7 @@ async function CategoryContent({
             </div>
           )}
 
-          <Pagination currentPage={page} totalItems={totalCount} baseParams={searchParams} />
+          <Pagination pathname={categoryPath} currentPage={page} totalItems={totalCount} baseParams={searchParams} />
         </div>
       </div>
 
@@ -295,7 +261,9 @@ async function CategoryContent({
 
 export default async function CategoryPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
-  const resolvedParams = await searchParams;
+  const rawQuery = await searchParams;
+  const resolvedParams = singleSearchParams(rawQuery);
+  await prepareCategory(slug, rawQuery, resolvedParams);
 
   return (
     <>

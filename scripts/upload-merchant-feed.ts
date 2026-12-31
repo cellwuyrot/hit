@@ -1,6 +1,7 @@
 import { Client } from "ssh2";
 import { readFileSync, existsSync } from "fs";
 import path from "path";
+import { validateFeedXml } from "../src/lib/feed-xml";
 
 // Load .env file
 const envPath = path.join(process.cwd(), ".env");
@@ -42,6 +43,8 @@ function uploadFeed(): Promise<void> {
 
     const conn = new Client();
     const feedData = readFileSync(FEED_FILE);
+    try { validateFeedXml(feedData.toString("utf-8"), "merchant"); }
+    catch (error) { reject(error); return; }
 
     console.log(`Connecting to ${SFTP_HOST}:${SFTP_PORT} as ${SFTP_USER}...`);
 

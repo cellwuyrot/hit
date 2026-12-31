@@ -1,9 +1,9 @@
 export const storefrontSettingsSlug = "storefront-home-layout";
 
 export const storefrontSections = {
-  stories: "Новости магазина",
   categories: "Категории товаров",
   collections: "Товарные подборки",
+  stories: "Новости магазина",
   recommendations: "Мы рекомендуем",
   information: "Доставка и опт",
 };

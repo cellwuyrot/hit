@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { saleWhere } from "./availability";
 import { normalizeStorefrontSettings, storefrontSettingsSlug } from "./storefront-settings";
 
 const productFields = {
@@ -6,9 +7,9 @@ const productFields = {
   inStock: true, weight: true, volume: true, isFeatured: true,
   category: { select: { slug: true } },
 } as const;
-const available = { inStock: { gt: 0 }, price: { gt: 0 } };
 
-export function listStorefrontCategories() {
+export async function listStorefrontCategories(available?: Awaited<ReturnType<typeof saleWhere>>) {
+  available ??= await saleWhere();
   return prisma.category.findMany({
     where: {
       parentId: null,
@@ -29,12 +30,13 @@ export async function readStorefrontSettings() {
 }
 
 export async function loadStorefront() {
+  const available = await saleWhere();
   const cutoff = new Date();
   cutoff.setUTCDate(cutoff.getUTCDate() - 29);
   const since = cutoff.toISOString().slice(0, 10);
   const [settings, categories, visits] = await Promise.all([
     readStorefrontSettings(),
-    listStorefrontCategories(),
+    listStorefrontCategories(available),
     // Учитываем первую категорию в URL и один визит человека в день, включая подкатегории.
     prisma.$queryRaw<{ slug: string; total: number }[]>`
       WITH paths AS (

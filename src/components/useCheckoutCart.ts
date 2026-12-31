@@ -4,6 +4,7 @@ import { readGuestCart, setGuestQuantity, writeGuestCart } from "@/lib/guest-car
 
 export interface CheckoutCartItem {
   id: string; productId: string; quantity: number; isPack: boolean; lineTotal: number;
+  unavailable: boolean; unavailableReason: string;
   product: { id: string; name: string; price: number; image: string; categoryId: string; packSize: number | null };
 }
 interface Quote { items: CheckoutCartItem[]; subtotal: number; discount: number; total: number; promoCode: string }
@@ -13,6 +14,7 @@ export function useCheckoutCart() {
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [quoteValid, setQuoteValid] = useState(false);
   const requestId = useRef(0);
   const headers = () => {
     const saved = localStorage.getItem("userToken");
@@ -21,6 +23,7 @@ export function useCheckoutCart() {
   const refresh = useCallback(async (code?: string, explicit = false) => {
     const currentRequest = ++requestId.current;
     setLoading(true);
+    setQuoteValid(false);
     setError("");
     const promoCode = code ?? localStorage.getItem("promoCode") ?? "";
     try {
@@ -35,12 +38,13 @@ export function useCheckoutCart() {
           const fallback = await fetch("/api/checkout/quote", { method: "POST", headers: headers(), body: JSON.stringify({ items: readGuestCart() }) });
           const fallbackData = await fallback.json();
           if (currentRequest !== requestId.current) return false;
-          if (fallback.ok) setQuote(fallbackData);
+          if (fallback.ok) { setQuote(fallbackData); setQuoteValid(true); }
           else setQuote(empty);
         }
         return false;
       }
       setQuote(data);
+      setQuoteValid(true);
       if (explicit) {
         if (data.promoCode) localStorage.setItem("promoCode", data.promoCode);
         else localStorage.removeItem("promoCode");
@@ -79,5 +83,5 @@ export function useCheckoutCart() {
       await refresh("", true);
     } catch (e) { setError(e instanceof Error ? e.message : "Ошибка корзины"); }
   };
-  return { ...quote, clearCart, token, loading, error, refresh, updateQty, removeItem: (id: string, pack: boolean) => updateQty(id, 0, pack), applyPromo: (code: string) => refresh(code, true), removePromo: () => refresh("", true) };
+  return { ...quote, canCheckout: quoteValid && !loading && !!quote.items.length && !quote.items.some(item => item.unavailable), hasUnavailable: quote.items.some(item => item.unavailable), clearCart, token, loading, error, refresh, updateQty, removeItem: (id: string, pack: boolean) => updateQty(id, 0, pack), applyPromo: (code: string) => refresh(code, true), removePromo: () => refresh("", true) };
 }

@@ -3,6 +3,8 @@
 import { useState, useEffect, startTransition } from "react";
 import StorefrontImage from "./StorefrontImage";
 import Link from "next/link";
+import { productHref, type StorefrontMode } from "@/lib/storefront-navigation";
+import { packTotal } from "@/lib/product-rules";
 
 interface ViewedProduct {
   id: string;
@@ -10,17 +12,18 @@ interface ViewedProduct {
   slug: string;
   price: number;
   image: string;
+  packSize?: number | null;
 }
 
-export default function RecentlyViewed() {
+export default function RecentlyViewed({ mode = "retail" }: { mode?: StorefrontMode }) {
   const [products, setProducts] = useState<ViewedProduct[]>([]);
 
   useEffect(() => {
     try {
       const viewed: ViewedProduct[] = JSON.parse(localStorage.getItem("recentlyViewed") || "[]");
-      startTransition(() => setProducts(viewed.slice(0, 6)));
+      startTransition(() => setProducts(viewed.filter(product => mode !== "wholesale" || (Number.isSafeInteger(product.packSize) && product.packSize! > 1)).slice(0, 6)));
     } catch {}
-  }, []);
+  }, [mode]);
 
   if (products.length === 0) return null;
 
@@ -29,7 +32,7 @@ export default function RecentlyViewed() {
       <h2 className="font-heading text-base sm:text-lg font-bold text-text-dark mb-3 sm:mb-4">Вы недавно смотрели</h2>
       <div className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-2 scrollbar-hide">
         {products.map((p) => (
-          <Link key={p.id} href={`/product/${p.slug}`}
+          <Link key={p.id} href={productHref(p.slug, mode)}
             className="flex-shrink-0 w-32 sm:w-40 bg-bg-white rounded-xl border border-border p-2.5 sm:p-3 hover:shadow-md transition-shadow">
             <div className="relative aspect-square mb-2 bg-bg-light rounded-lg overflow-hidden">
               {p.image ? (
@@ -39,7 +42,7 @@ export default function RecentlyViewed() {
               )}
             </div>
             <h3 className="text-xs sm:text-sm text-text-dark line-clamp-2 mb-1">{p.name}</h3>
-            <span className="text-xs sm:text-sm font-bold text-primary">{p.price.toLocaleString("ru-RU")} ₽</span>
+            <span className="text-xs sm:text-sm font-bold text-primary">{(mode === "wholesale" ? packTotal(p.price, p.packSize!) : p.price).toLocaleString("ru-RU")} ₽{mode === "wholesale" ? " / упаковка" : " / шт."}</span>
           </Link>
         ))}
       </div>

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { saleWhere, packWhere } from "@/lib/availability";
 import { NextRequest } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest) {
   const parsedLimit = Number.parseInt(searchParams.get("limit") || "1", 10);
   const limit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 1, 1), 8);
 
-  const where: Record<string, unknown> = { inStock: { gt: 0 } };
+  const where: Record<string, unknown> = { AND: [await (searchParams.get("mode") === "wholesale" ? packWhere() : saleWhere())] };
   if (excludeIds.length > 0) {
     where.id = { notIn: excludeIds };
   }

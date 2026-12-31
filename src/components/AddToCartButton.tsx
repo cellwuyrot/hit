@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import { addCartItem } from "@/lib/guest-cart";
 import { showToast } from "@/components/Toast";
+import { packTotal as calculatePackTotal } from "@/lib/product-rules";
 
 function flyToCart(buttonEl: HTMLElement) {
   const cartIcon = document.getElementById("cart-icon");
@@ -51,7 +52,9 @@ export function AddPackButton({ productId, inStock, packSize, price, chooseQuant
   const [addedPack, setAddedPack] = useState(false);
   const [packs, setPacks] = useState(1);
   const [addingPack, setAddingPack] = useState(false);
-  const maxPacks = packSize > 1 ? Math.floor(Math.min(inStock, 10_000) / packSize) : 0;
+  const unitPackTotal = calculatePackTotal(price, packSize);
+  const maxPacks = Number.isSafeInteger(packSize) && packSize > 1 && Number.isSafeInteger(inStock) &&
+    Number.isFinite(unitPackTotal) && unitPackTotal > 0 ? Math.floor(Math.min(inStock, 10_000) / packSize) : 0;
   const packCount = Math.min(packs, maxPacks);
   const btnRef = useRef<HTMLButtonElement>(null);
 
@@ -66,7 +69,7 @@ export function AddPackButton({ productId, inStock, packSize, price, chooseQuant
     setTimeout(() => setAddedPack(false), 2000);
   };
 
-  const packTotal = Math.round(price * packSize * packCount * 0.9);
+  const packTotal = calculatePackTotal(price, packSize * packCount, packSize);
 
   if (!maxPacks) return null;
 

@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { saleWhere } from "@/lib/availability";
+import { saleStock } from "@/lib/product-rules";
 import { checkNewsAgentAuth } from "@/lib/news-agent-auth";
 
 export const runtime = "nodejs";
@@ -56,8 +58,9 @@ export async function GET(request: Request) {
     );
   }
 
+  const available = await saleWhere();
   const inventory: InventoryId[] = await prisma.product.findMany({
-    where: { inStock: { gt: 0 } },
+    where: available,
     select: { id: true, brand: true },
   });
   if (inventory.length === 0) {
@@ -90,7 +93,7 @@ export async function GET(request: Request) {
       where: { id: selected.id },
       include: { category: { select: { name: true } } },
     });
-    if (!product || product.inStock <= 0) {
+    if (!product || saleStock(product) <= 0) {
       return Response.json(
         { error: "Товар изменился во время выбора. Запросите кандидата ещё раз." },
         { status: 409, headers: { "Cache-Control": "no-store" } },
@@ -111,7 +114,7 @@ export async function GET(request: Request) {
   const exclusion = freshInventory.length > 0 && recentlyUsed.size > 0
     ? { id: { notIn: [...recentlyUsed] } }
     : {};
-  const where = { brand, inStock: { gt: 0 }, ...exclusion };
+  const where = { brand, AND: [available], ...exclusion };
   const [products, productCount] = await Promise.all([
     prisma.product.findMany({
       where,

@@ -10,7 +10,7 @@ export default function AdminEditToggle() {
   return (
     <button
       onClick={() => setEditing(!editing)}
-      className={`fixed bottom-20 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg transition-all text-sm font-medium ${
+      className={`storefront-admin-toggle fixed bottom-20 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg transition-all text-sm font-medium ${
         editing
           ? "bg-primary text-white hover:bg-primary-dark ring-2 ring-primary/30"
           : "bg-bg-white text-text-dark border border-border hover:border-primary hover:text-primary"
