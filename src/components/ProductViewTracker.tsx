@@ -9,12 +9,13 @@ interface ProductViewTrackerProps {
   slug: string;
   price: number;
   image: string;
+  packSize?: number | null;
 }
 
-export default function ProductViewTracker({ id, name, slug, price, image }: ProductViewTrackerProps) {
+export default function ProductViewTracker({ id, name, slug, price, image, packSize }: ProductViewTrackerProps) {
   useEffect(() => {
-    trackProductView({ id, name, slug, price, image });
-  }, [id, name, slug, price, image]);
+    trackProductView({ id, name, slug, price, image, packSize });
+  }, [id, name, slug, price, image, packSize]);
 
   return null;
 }

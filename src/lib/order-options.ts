@@ -1,4 +1,5 @@
 /** Shared checkout options and validation, with no client/server-specific code. */
+export const DEFAULT_DELIVERY_TERMS = "От 300 ₽ по России. Стоимость зависит от адреса, веса и габаритов заказа. Тариф доставки не входит в сумму товаров.";
 export const CONTACT_METHODS = [
   { value: "phone", label: "Телефон" },
   { value: "telegram", label: "Telegram" },

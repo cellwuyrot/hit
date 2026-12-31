@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { InlinePageTitle, InlinePageContent } from "@/components/InlinePageContent";
+import { readDeliveryTerms } from "@/lib/delivery";
+import { DELIVERY_METHODS, PICKUP_ADDRESS } from "@/lib/order-options";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ export const metadata: Metadata = {
 export default async function DeliveryPage() {
   const [deliveryPage, terms] = await Promise.all([
     prisma.sitePage.findUnique({ where: { slug: "delivery" } }),
-    prisma.sitePage.findUnique({ where: { slug: "delivery_terms" } }),
+    readDeliveryTerms(),
   ]);
 
   return (
@@ -58,11 +60,12 @@ export default async function DeliveryPage() {
           </div>
           <section className="bg-white rounded-2xl border border-border p-6 mb-8">
             <h2 className="font-bold text-lg mb-3">Условия доставки</h2>
-            <p className="text-text-gray whitespace-pre-wrap">{terms?.content || "Доставляем по России. Стоимость доставки — от 300 ₽ и зависит от адреса. Стоимость доставки не входит в сумму товаров."}</p>
+            <p className="text-text-gray whitespace-pre-wrap">{terms}</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Москва и Московская область</h3><p className="mt-1 text-sm text-text-gray">Курьерская доставка.</p></div>
               <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Санкт-Петербург и Ленинградская область</h3><p className="mt-1 text-sm text-text-gray">Доставляем заказы по региону.</p></div>
-              <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Отправка по России</h3><p className="mt-1 text-sm text-text-gray">СДЭК, Почта России, 5Post и Магнит Доставка. Доступность зависит от заказа и адреса.</p></div>
+              <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Способы получения</h3><p className="mt-1 text-sm text-text-gray">При оформлении: {DELIVERY_METHODS.map(method => method.label).join(", ")}.</p></div>
+              <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Самовывоз</h3><p className="mt-1 text-sm text-text-gray">{PICKUP_ADDRESS}</p></div>
               <div className="rounded-xl bg-bg-light p-4"><h3 className="font-semibold">Заказы через площадки</h3><p className="mt-1 text-sm text-text-gray">Покупки через Авито и Ozon оформляются на соответствующих площадках по их условиям.</p></div>
             </div>
           </section>

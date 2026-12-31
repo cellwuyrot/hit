@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Historical in-place deployment. For the audit release use the separate-release
+# procedure in docs/RELEASE_2026-12-31.md; npm ci/build here modify live files.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 APP_NAME="${PM2_APP_NAME:-tophitt}"

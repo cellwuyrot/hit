@@ -3,8 +3,12 @@ import Footer from "@/components/Footer";
 import Link from "next/link";
 import Image from "next/image";
 import { prisma } from "@/lib/prisma";
-import { notFound, redirect } from "next/navigation";
-import { slugify } from "@/lib/slugify";
+import { saleBlockReason, withSaleStock, hasSalePack, packTotal } from "@/lib/product-rules";
+import { saleWhere, packWhere } from "@/lib/availability";
+import { categoryHref, productHref } from "@/lib/storefront-navigation";
+import { readDeliveryTerms } from "@/lib/delivery";
+import { notFound, permanentRedirect } from "next/navigation";
+import { slugify, getCategoryUrl } from "@/lib/slugify";
 import AddToCartButton, { AddPackButton } from "@/components/AddToCartButton";
 import CompareButton from "@/components/CompareButton";
 import ProductGallery from "@/components/ProductGallery";
@@ -13,11 +17,12 @@ import ProductReviews from "@/components/ProductReviews";
 import ProductVideos from "@/components/ProductVideos";
 import QuickOrderButton from "@/components/QuickOrderButton";
 import StockAlertButton from "@/components/StockAlertButton";
-import ScrollReveal from "@/components/ScrollReveal";
 import ProductViewTracker from "@/components/ProductViewTracker";
 import RecentlyViewed from "@/components/RecentlyViewed";
 import { InlineProductName, InlineProductPrice, InlineProductDescription } from "@/components/InlineProductDetails";
 import type { Metadata } from "next";
+import { productStructuredData } from "@/lib/product-structured-data";
+import { SITE_URL } from "@/lib/catalog-seo";
 
 export const revalidate = 60;
 
@@ -52,10 +57,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description,
       type: "website",
       locale: "ru_RU",
-      url: `https://tophitt.ru/product/${slug}`,
+      url: SITE_URL + productHref(product.slug),
       images: product.image ? [{ url: product.image }] : [],
     },
-    alternates: { canonical: `https://tophitt.ru/product/${slug}` },
+    alternates: { canonical: SITE_URL + productHref(product.slug) },
   };
 }
 
@@ -76,21 +81,28 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
       orderBy: [{ order: "asc" as const }, { createdAt: "asc" as const }],
     },
   };
-  const product = await prisma.product.findFirst({
+  const storedProduct = await prisma.product.findFirst({
     where: { slug },
     include: includeOpts,
   });
-  if (!product) {
-    const normalized = slugify(decodeURIComponent(slug));
+  if (!storedProduct) {
+    const normalized = slugify(slug);
     if (normalized !== slug) {
       const alt = await prisma.product.findFirst({ where: { slug: normalized } });
-      if (alt) redirect(`/product/${normalized}${wholesale ? "?mode=wholesale" : ""}`);
+      if (alt) permanentRedirect(productHref(normalized, wholesale ? "wholesale" : "retail"));
     }
     notFound();
   }
+  // eslint-disable-next-line react-hooks/purity -- Server Component: snapshot for this database response.
+  const now = Date.now();
+  const blockedReason = saleBlockReason(storedProduct, now);
+  const product = withSaleStock(storedProduct, now);
+  const mode = wholesale ? "wholesale" : "retail";
+  const packAvailable = hasSalePack(storedProduct, now);
+  const deliveryTerms = await readDeliveryTerms();
 
   const related = await prisma.product.findMany({
-    where: { categoryId: product.categoryId, id: { not: product.id } },
+    where: { AND: [await (wholesale ? packWhere(now) : saleWhere(now))], categoryId: product.categoryId, id: { not: product.id } },
     take: 4,
     include: { category: true },
   });
@@ -99,38 +111,15 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
     ? product.reviews.reduce((sum, r) => sum + r.rating, 0) / product.reviews.length
     : 0;
 
-  const images = [product.image, product.image2, product.image3, product.image4].filter(Boolean);
-
-
-  const brandName = product.brand || product.category.name || "ТОПХИТ";
   const productDescription = product.description
-    || `${product.name}${product.brand ? ` от ${product.brand}` : ""} — купить по цене ${product.price} ₽ в интернет-магазине ТОПХИТ. ${product.category.name}${product.inStock > 0 ? ", в наличии" : ""}. Доставка по Москве и России.`;
-
+    || product.name + " — " + product.category.name + ". Цена и наличие указаны в карточке товара.";
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Product",
-    name: product.name,
+    ...productStructuredData(product),
     description: productDescription,
-    image: images.length > 0 ? images : undefined,
-    brand: { "@type": "Brand", name: brandName },
-    sku: product.code || product.id,
-    mpn: product.code || undefined,
-    ...(product.barcode ? { gtin13: product.barcode } : {}),
     color: product.color || undefined,
-    weight: product.weight ? { "@type": "QuantitativeValue", value: product.weight, unitCode: "KGM" } : undefined,
-    category: product.category.name,
-    url: `https://tophitt.ru/product/${product.slug}`,
+    weight: product.weight && product.weight > 0 ? { "@type": "QuantitativeValue", value: product.weight, unitCode: "KGM" } : undefined,
     keywords: product.tags || undefined,
-    offers: {
-      "@type": "Offer",
-      url: `https://tophitt.ru/product/${product.slug}`,
-      priceCurrency: "RUB",
-      price: product.price,
-      availability: product.inStock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      itemCondition: "https://schema.org/NewCondition",
-      seller: { "@type": "Organization", name: "ТОПХИТ" },
-
-    },
     ...(product.reviews.length > 0 ? {
       aggregateRating: { "@type": "AggregateRating", ratingValue: avgRating.toFixed(1), reviewCount: product.reviews.length, bestRating: 5, worstRating: 1 },
       review: product.reviews.slice(0, 5).map((r) => ({
@@ -144,7 +133,7 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
     { name: "Главная", url: "https://tophitt.ru/" },
     { name: "Каталог", url: "https://tophitt.ru/catalog" },
     ...(product.category.parent ? [{ name: product.category.parent.name, url: `https://tophitt.ru/catalog/${product.category.parent.slug}` }] : []),
-    { name: product.category.name, url: product.category.parent ? `https://tophitt.ru/catalog/${product.category.parent.slug}/${product.category.slug}` : `https://tophitt.ru/catalog/${product.category.slug}` },
+    { name: product.category.name, url: getCategoryUrl(product.category) },
     { name: product.name },
   ];
 
@@ -165,22 +154,22 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
       <CategoryTracker categoryId={product.categoryId} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd).replace(/</g, "\\u003c") }} />
-      <ProductViewTracker id={product.id} name={product.name} slug={product.slug} price={product.price} image={product.image} />
+      <ProductViewTracker id={product.id} name={product.name} slug={product.slug} price={product.price} image={product.image} packSize={product.packSize} />
       <main className="flex-1 bg-bg-light">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
           {/* Breadcrumbs */}
-          <nav className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-text-gray mb-4 sm:mb-6 flex-wrap">
-            <Link href="/" className="hover:text-primary">Главная</Link>
+          <nav aria-label="Навигация товара" className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-text-gray mb-4 sm:mb-6 flex-wrap">
+            <Link href={wholesale ? "/wholesale" : "/"} className="hover:text-primary">Главная</Link>
             <span>/</span>
-            <Link href="/catalog" className="hover:text-primary">Каталог</Link>
+            <Link href={wholesale ? "/wholesale#wholesale-assortment" : "/catalog"} className="hover:text-primary">{wholesale ? "Оптовый каталог" : "Каталог"}</Link>
             <span>/</span>
             {product.category.parent && (
               <>
-                <Link href={`/catalog/${product.category.parent.slug}`} className="hover:text-primary">{product.category.parent.name}</Link>
+                <Link href={categoryHref(product.category.parent, mode)} className="hover:text-primary">{product.category.parent.name}</Link>
                 <span>/</span>
               </>
             )}
-            <Link href={product.category.parent ? `/catalog/${product.category.parent.slug}/${product.category.slug}` : `/catalog/${product.category.slug}`} className="hover:text-primary">{product.category.name}</Link>
+            <Link href={categoryHref(product.category, mode)} className="hover:text-primary">{product.category.name}</Link>
             <span>/</span>
             <span className="text-text-dark">{product.name}</span>
           </nav>
@@ -200,11 +189,12 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
 
               {/* Availability */}
               <div className="flex items-center gap-2 mb-4">
-                {product.inStock > 0 ? (
+                {(wholesale ? packAvailable : product.inStock > 0) ? (
                   <span className="text-success text-sm font-medium">В наличии</span>
                 ) : (
                   <div className="space-y-2">
-                    <span className="text-danger text-sm font-medium block">Нет в наличии</span>
+                    <span className="text-danger text-sm font-medium block">{wholesale && product.inStock > 0 ? "Нет полной упаковки" : "Нет в наличии"}</span>
+                    <p className="text-sm text-text-gray">{blockedReason || (wholesale ? "Для заказа нужна полная упаковка." : "")}</p>
                     <StockAlertButton productId={product.id} />
                   </div>
                 )}
@@ -216,7 +206,8 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
                   {product.packSize && product.packSize > 1 && product.price > 0 ? (
                     <>
                       <p className="text-sm font-semibold text-amber-900">Цена за упаковку · {product.packSize} шт.</p>
-                      <p className="mt-1 text-2xl font-extrabold">{Math.round(product.price * product.packSize * 0.9).toLocaleString("ru-RU")} ₽</p>
+                      <p className="mt-1 text-2xl font-extrabold">{packTotal(product.price, product.packSize).toLocaleString("ru-RU")} ₽</p>
+                      <p className="mt-1 text-sm text-text-gray">Скидка за упаковку — 10%. Розничная цена за штуку: {product.price.toLocaleString("ru-RU")} ₽</p>
                       <p className="mt-1 text-sm text-text-gray">Доступно упаковок: {Math.floor(product.inStock / product.packSize)}</p>
                     </>
                   ) : <p className="font-semibold text-text-dark">Для этого товара нет оптовой упаковки.</p>}
@@ -235,7 +226,7 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
                 {product.color && <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">Цвет:</span><span className="text-text-dark font-medium">{product.color}</span></div>}
                 {product.packSize && <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">В упаковке:</span><span className="text-text-dark font-medium">{product.packSize} шт.</span></div>}
                 {product.expirationDate && <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">Годен до:</span><span className="text-text-dark font-medium">{product.expirationDate}</span></div>}
-                <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">Категория:</span><Link href={product.category.parent ? `/catalog/${product.category.parent.slug}/${product.category.slug}` : `/catalog/${product.category.slug}`} className="text-primary hover:underline">{product.category.name}</Link></div>
+                <div className="flex gap-2"><span className="text-text-gray w-20 sm:w-28 flex-shrink-0">Категория:</span><Link href={categoryHref(product.category, mode)} className="text-primary hover:underline">{product.category.name}</Link></div>
               </div>
 
               <div className="mb-4 space-y-3">
@@ -258,7 +249,7 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
                 )}
               </div>
 
-              <div className="bg-white border border-border rounded-xl p-5 mb-6"><h2 className="font-bold text-text-dark mb-2">Доставка и самовывоз</h2><p className="text-sm text-text-gray mb-2">Подробные условия доставки и получения заказа.</p><Link href="/delivery" className="text-primary font-medium text-sm hover:underline">Подробнее об условиях →</Link></div>
+              <div className="bg-white border border-border rounded-xl p-5 mb-6"><h2 className="font-bold text-text-dark mb-2">Доставка и самовывоз</h2><p className="mb-2 whitespace-pre-wrap text-sm text-text-gray">{deliveryTerms}</p><Link href="/delivery" className="text-primary font-medium text-sm hover:underline">Подробнее об условиях →</Link></div>
               {/* Description */}
               <InlineProductDescription id={product.id} description={product.description} />
             </div>
@@ -290,11 +281,11 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
 
           {/* Related */}
           {related.length > 0 && (
-            <div className="mt-12">
+            <div role="region" aria-label="Похожие товары" className="mt-12">
               <h2 className="text-xl font-bold text-text-dark mb-4">Похожие товары</h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {related.map((p) => (
-                  <Link key={p.id} href={`/product/${p.slug}`}
+                  <Link key={p.id} href={productHref(p.slug, mode)}
                     className="bg-bg-white rounded-xl border border-border p-4 hover:shadow-lg transition-shadow">
                     <div className="relative aspect-square mb-3 bg-bg-light rounded-lg flex items-center justify-center overflow-hidden">
                       {p.image ? (
@@ -304,7 +295,8 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
                       )}
                     </div>
                     <h3 className="text-sm font-medium text-text-dark line-clamp-2 mb-2">{p.name}</h3>
-                    <span className="font-bold text-primary">{p.price.toLocaleString("ru-RU")} ₽</span>
+                    <span className="font-bold text-primary">{(wholesale ? packTotal(p.price, p.packSize!) : p.price).toLocaleString("ru-RU")} ₽{wholesale ? " / упаковка" : " / шт."}</span>
+                    {wholesale && <p className="mt-1 text-xs text-text-gray">{p.packSize} шт. · Доступно упаковок: {Math.floor(p.inStock / p.packSize!)}</p>}
                   </Link>
                 ))}
               </div>
@@ -312,7 +304,7 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
           )}
         </div>
 
-        <RecentlyViewed />
+        <RecentlyViewed mode={mode} />
       </main>
       <Footer />
     </>

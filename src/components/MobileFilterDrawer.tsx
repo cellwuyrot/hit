@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { catalogFilterParams, filterPrice } from "@/lib/storefront-navigation";
 
 interface MobileFilterDrawerProps {
   brands: string[];
@@ -22,54 +23,25 @@ export default function MobileFilterDrawer({
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [priceFrom, setPriceFrom] = useState(Number(searchParams.get("priceFrom")) || minPrice);
-  const [priceTo, setPriceTo] = useState(Number(searchParams.get("priceTo")) || maxPrice);
-  const [displayPriceTo, setDisplayPriceTo] = useState(Number(searchParams.get("priceTo")) || maxPrice);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleRangeChange = useCallback((value: number) => {
-    setDisplayPriceTo(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setPriceTo(value), 150);
-  }, []);
+  const [priceFrom, setPriceFrom] = useState(filterPrice(searchParams.get("priceFrom"), minPrice));
+  const [priceTo, setPriceTo] = useState(filterPrice(searchParams.get("priceTo"), maxPrice));
   const [selectedBrands, setSelectedBrands] = useState<string[]>(searchParams.get("brands")?.split(",").filter(Boolean) || []);
   const [selectedTypes, setSelectedTypes] = useState<string[]>(searchParams.get("types")?.split(",").filter(Boolean) || []);
   const [selectedColors, setSelectedColors] = useState<string[]>(searchParams.get("colors")?.split(",").filter(Boolean) || []);
-
-  const activeCount = (selectedBrands.length > 0 ? 1 : 0) + (selectedTypes.length > 0 ? 1 : 0) + (selectedColors.length > 0 ? 1 : 0) + (priceFrom > minPrice || priceTo < maxPrice ? 1 : 0);
-
-  const toggle = (value: string, selected: string[], set: (v: string[]) => void) => {
-    set(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
-  };
+  const activeCount = (selectedBrands.length > 0 ? 1 : 0) + (selectedTypes.length > 0 ? 1 : 0) +
+    (selectedColors.length > 0 ? 1 : 0) + (priceFrom > minPrice || priceTo < maxPrice ? 1 : 0);
+  const toggle = (value: string, selected: string[], set: (values: string[]) => void) =>
+    set(selected.includes(value) ? selected.filter(entry => entry !== value) : [...selected, value]);
 
   const apply = () => {
-    const params = new URLSearchParams();
-    const search = searchParams.get("search");
-    if (search) params.set("search", search);
-    if (priceFrom > minPrice) params.set("priceFrom", String(priceFrom));
-    if (priceTo < maxPrice) params.set("priceTo", String(priceTo));
-    if (selectedBrands.length > 0) params.set("brands", selectedBrands.join(","));
-    if (selectedTypes.length > 0) params.set("types", selectedTypes.join(","));
-    if (selectedColors.length > 0) params.set("colors", selectedColors.join(","));
-    const sort = searchParams.get("sort");
-    if (sort) params.set("sort", sort);
-    router.push(`?${params.toString()}`);
-    setOpen(false);
+    const params = catalogFilterParams(searchParams, { priceFrom, priceTo, minPrice, maxPrice,
+      brands: selectedBrands, types: selectedTypes, colors: selectedColors });
+    router.push("?" + params); setOpen(false);
   };
-
   const reset = () => {
-    setPriceFrom(minPrice);
-    setPriceTo(maxPrice);
-    setSelectedBrands([]);
-    setSelectedTypes([]);
-    setSelectedColors([]);
-    const params = new URLSearchParams();
-    const search = searchParams.get("search");
-    const sort = searchParams.get("sort");
-    if (search) params.set("search", search);
-    if (sort) params.set("sort", sort);
-    router.push(`?${params.toString()}`);
-    setOpen(false);
+    setPriceFrom(minPrice); setPriceTo(maxPrice);
+    setSelectedBrands([]); setSelectedTypes([]); setSelectedColors([]);
+    router.push("?" + catalogFilterParams(searchParams)); setOpen(false);
   };
 
   return (
@@ -90,7 +62,7 @@ export default function MobileFilterDrawer({
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-0 bottom-0 w-[85%] max-w-sm bg-white animate-slide-in-right overflow-y-auto">
+          <div role="dialog" aria-modal="true" aria-label="Фильтры каталога" className="absolute right-0 top-0 bottom-0 w-[85%] max-w-sm bg-white animate-slide-in-right overflow-y-auto">
             <div className="sticky top-0 bg-white border-b border-border px-4 py-3 flex items-center justify-between z-10">
               <h3 className="font-heading font-bold text-text-dark">Фильтры</h3>
               <button onClick={() => setOpen(false)} aria-label="Закрыть фильтры" className="text-text-gray hover:text-text-dark p-1">
@@ -105,14 +77,14 @@ export default function MobileFilterDrawer({
               <div>
                 <h4 className="text-sm font-medium text-text-dark mb-2">Цена</h4>
                 <div className="flex items-center gap-2 mb-2">
-                  <input type="number" value={priceFrom} onChange={(e) => setPriceFrom(Number(e.target.value))}
+                  <input aria-label="Цена от" min={0} type="number" value={priceFrom} onChange={(e) => setPriceFrom(Number(e.target.value))}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" placeholder="От" />
                   <span className="text-text-gray">—</span>
-                  <input type="number" value={priceTo} onChange={(e) => setPriceTo(Number(e.target.value))}
+                  <input aria-label="Цена до" min={0} type="number" value={priceTo} onChange={(e) => setPriceTo(Number(e.target.value))}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary" placeholder="До" />
                 </div>
-                <input type="range" min={minPrice} max={maxPrice} value={displayPriceTo}
-                  onChange={(e) => handleRangeChange(Number(e.target.value))} className="w-full accent-primary" />
+                <input type="range" min={minPrice} max={maxPrice} value={priceTo}
+                  onChange={(e) => setPriceTo(Number(e.target.value))} className="w-full accent-primary" />
               </div>
 
               {/* Product types */}

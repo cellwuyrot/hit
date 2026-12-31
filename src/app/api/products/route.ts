@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withSaleStock } from "@/lib/product-rules";
 import { NextRequest } from "next/server";
 import { expandSearchQuery, searchFTS5, buildSearchConditions } from "@/lib/smartSearch";
 
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
   if (id) {
     const product = await prisma.product.findUnique({ where: { id }, include: { category: true } });
     if (!product) return Response.json(null, { status: 404 });
-    return Response.json(product);
+    return Response.json(withSaleStock(product));
   }
 
   const search = searchParams.get("search")?.trim();
@@ -123,5 +124,6 @@ export async function GET(request: NextRequest) {
     products = rawProducts;
   }
 
-  return Response.json(products);
+  const now = Date.now();
+  return Response.json(products.map(product => withSaleStock(product, now)));
 }

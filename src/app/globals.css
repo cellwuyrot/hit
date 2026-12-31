@@ -302,13 +302,49 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /* Shared visual language */
+.product-rail { min-width: 0; }
+.product-rail-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 20px) / 2.15);
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-block: 3px;
+}
+.product-rail-track::-webkit-scrollbar { display: none; }
+.product-rail-item { display: flex; min-width: 0; scroll-snap-align: start; }
+.product-rail-item > article { width: 100%; }
+@media (min-width: 768px) {
+  .product-rail-track { gap: 16px; grid-auto-columns: calc((100% - 32px) / 3); }
+}
+@media (min-width: 1024px) {
+  .product-rail-track { grid-auto-columns: calc((100% - 64px) / 5); }
+}
+.home-category-card { transition: box-shadow 180ms ease, border-color 180ms ease; }
+.home-category-card::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0;
+  background: radial-gradient(ellipse at 75% 25%, #fff 0%, transparent 75%);
+  transition: opacity 180ms ease;
+}
+.home-category-art { transition: transform 180ms ease; }
+.home-category-card:is(:hover, :focus-visible)::before { opacity: .8; }
+.home-category-card:is(:hover, :focus-visible) { border-color: #4384c1; box-shadow: 0 6px 20px #104e8914; }
+.home-category-card:is(:hover, :focus-visible) .home-category-art { transform: translateY(-4px); }
+@media (prefers-reduced-motion: reduce) {
+  .home-category-card:is(:hover, :focus-visible) .home-category-art { transform: none; }
+}
 :focus-visible { outline: 3px solid #d58420; outline-offset: 2px; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button:not(:disabled), a { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 
-@media (width < 48rem) {
+@media (width < 64rem) {
   body:has(.storefront-mobile-nav) { padding-bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
   .storefront-mobile-nav { padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
   body:has(.storefront-mobile-nav) .storefront-chat { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }
+
+@media (width < 64rem) { body:has(.storefront-mobile-nav) .storefront-admin-toggle { bottom: calc(8.25rem + env(safe-area-inset-bottom)); } }

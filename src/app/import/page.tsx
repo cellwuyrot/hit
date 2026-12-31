@@ -2,6 +2,8 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { withSaleStock } from "@/lib/product-rules";
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import ProductCard from "@/components/ProductCard";
@@ -17,11 +19,14 @@ export const metadata: Metadata = {
 };
 
 export default async function ImportPage() {
-  const products = await prisma.product.findMany({
+  const rows = await prisma.product.findMany({
     where: { isImported: true },
     orderBy: { createdAt: "desc" },
     include: { category: true },
   });
+  // eslint-disable-next-line react-hooks/purity -- Server Component: snapshot for this database response.
+  const now = Date.now();
+  const products = rows.map(product => withSaleStock(product, now));
 
   return (
     <>

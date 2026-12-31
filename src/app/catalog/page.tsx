@@ -1,5 +1,4 @@
 import CatalogPills from "@/components/CatalogPills";
-import { catalogFacet } from "@/lib/catalog-labels";
 import CatalogSort from "@/components/CatalogSort";
 import CategoryBrowser from "@/components/CategoryBrowser";
 import Header from "@/components/Header";
@@ -10,16 +9,20 @@ import MobileFilterDrawer from "@/components/MobileFilterDrawer";
 import Pagination, { PER_PAGE } from "@/components/Pagination";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { withSaleStock } from "@/lib/product-rules";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { SkeletonProductGrid } from "@/components/Skeleton";
-import { expandSearchQuery, searchFTS5, buildSearchConditions } from "@/lib/smartSearch";
+import { readCatalogListing } from "@/lib/catalog-listing";
+import { catalogPage, pageExists, catalogOrder, listingMetadata } from "@/lib/catalog-seo";
+import { notFound } from "next/navigation";
+import { catalogHref, singleSearchParams, type CatalogQuery } from "@/lib/storefront-navigation";
 
 
 export const revalidate = 60;
 
-export const metadata: Metadata = {
+const catalogMetadata: Metadata = {
   title: "Каталог товаров — ТОПХИТ | Опт и розница по ценам от производителя",
   description: "Каталог ТОПХИТ — продукты, бытовая химия, товары для дома оптом и в розницу. Скидка 10% при покупке упаковкой. Доставка по Москве и МО, самовывоз со склада.",
   openGraph: {
@@ -33,74 +36,39 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://tophitt.ru/catalog" },
 };
 
+async function validateCatalogPage(query: Record<string, string | undefined>) {
+  const page = catalogPage(query.page);
+  if (page === null) notFound();
+  const listing = await readCatalogListing(JSON.stringify(query));
+  if (!pageExists(page, listing.totalCount)) notFound();
+  return page;
+}
+
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const query = singleSearchParams(await searchParams);
+  const page = await validateCatalogPage(query);
+  const metadata = listingMetadata("/catalog", query, page, catalogMetadata.title as string, catalogMetadata.description!);
+  return { ...catalogMetadata, ...metadata, openGraph: { ...catalogMetadata.openGraph, ...metadata.openGraph } };
+}
+
 interface PageProps {
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<CatalogQuery>;
 }
 
 async function CatalogContent({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const search = searchParams.search?.trim();
   const sort = searchParams.sort || "popular";
-  const fromValue = Number(searchParams.priceFrom);
-  const toValue = Number(searchParams.priceTo);
-  const priceFrom = searchParams.priceFrom && Number.isFinite(fromValue) && fromValue >= 0 ? fromValue : undefined;
-  const priceTo = searchParams.priceTo && Number.isFinite(toValue) && toValue >= 0 ? toValue : undefined;
-  const brands = searchParams.brands?.split(",").filter(Boolean);
-  const types = searchParams.types?.split(",").filter(Boolean);
-  const colors = searchParams.colors?.split(",").filter(Boolean);
-
-  const where: Record<string, unknown> = {};
-  let ftsProductIds: string[] = [];
-  if (search) {
-    const terms = await expandSearchQuery(search);
-    ftsProductIds = searchFTS5(terms, 200);
-    if (ftsProductIds.length > 0) {
-      where.id = { in: ftsProductIds };
-    } else {
-      where.OR = buildSearchConditions(terms);
-    }
-  }
-  if (searchParams.collection === "stock") where.inStock = { gt: 0 };
-  if (searchParams.collection === "sale") where.oldPrice = { gt: prisma.product.fields.price };
-  if (searchParams.collection === "new") where.createdAt = { gte: new Date(new Date().getTime() - 7 * 24 * 60 * 60 * 1000) };
-  if (priceFrom !== undefined || priceTo !== undefined) {
-    where.price = {};
-    if (priceFrom !== undefined) (where.price as Record<string, number>).gte = priceFrom;
-    if (priceTo !== undefined) (where.price as Record<string, number>).lte = priceTo;
-  }
-  const allProducts = await prisma.product.findMany({ select: { brand: true, productType: true, color: true, price: true } });
-  const brandFacet = catalogFacet(allProducts.map((p) => p.brand), brands);
-  const typeFacet = catalogFacet(allProducts.map((p) => p.productType), types);
-  if (brandFacet.matches.length) where.brand = { in: brandFacet.matches };
-  if (typeFacet.matches.length) where.productType = { in: typeFacet.matches };
-  if (colors && colors.length > 0) where.color = { in: colors };
-
-  let orderBy: Record<string, string> = {};
-  switch (sort) {
-    case "price_asc": orderBy = { price: "asc" }; break;
-    case "price_desc": orderBy = { price: "desc" }; break;
-    case "name": orderBy = { name: "asc" }; break;
-    default: orderBy = { createdAt: "desc" };
-  }
-
-  const page = Math.max(1, parseInt(searchParams.page || "1", 10) || 1);
+  const { where, products: allProducts, brandFacet, typeFacet, totalCount, now } = await readCatalogListing(JSON.stringify(searchParams));
+  const page = catalogPage(searchParams.page)!;
   const skip = (page - 1) * PER_PAGE;
-
-  const [totalCount, rawProducts, categories] = await Promise.all([
-    prisma.product.count({ where }),
-    prisma.product.findMany({ where, orderBy, include: { category: true }, take: PER_PAGE, skip }),
+  const [rawProducts, categories] = await Promise.all([
+    prisma.product.findMany({ where, orderBy: catalogOrder(sort), include: { category: true }, take: PER_PAGE, skip }),
     prisma.category.findMany({
-      where: { parentId: null },
-      orderBy: { order: "asc" },
-      include: {
-        _count: { select: { products: true } },
-        children: { orderBy: { order: "asc" }, include: { _count: { select: { products: true } } } },
-      },
+      where: { parentId: null }, orderBy: { order: "asc" },
+      include: { _count: { select: { products: true } }, children: { orderBy: { order: "asc" }, include: { _count: { select: { products: true } } } } },
     }),
   ]);
-
-  const products = sort === "name"
-    ? [...rawProducts].sort((a, b) => a.name.localeCompare(b.name, "ru"))
-    : rawProducts;
+  const products = rawProducts.map(product => withSaleStock(product, now));
 
   const allBrands = brandFacet.labels;
   const allTypes = typeFacet.labels;
@@ -113,6 +81,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
     <div className="flex flex-col lg:flex-row gap-5 lg:gap-8">
       <div className="hidden lg:block w-60 flex-shrink-0">
         <CatalogFilters
+          key={JSON.stringify(searchParams)}
           brands={allBrands}
           productTypes={allTypes}
           colors={allColors}
@@ -126,7 +95,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
             {categories.filter((cat) => cat._count.products || cat.children.some((child) => child._count.products)).map((cat) => (
               <li key={cat.id}>
                 <Link
-                  href={`/catalog/${cat.slug}`}
+                  href={catalogHref(`/catalog/${cat.slug}`, searchParams)}
                   className="text-sm font-medium text-text-dark hover:text-primary transition-colors flex justify-between py-1"
                 >
                   <span>{cat.name}</span>
@@ -137,7 +106,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
                     {cat.children.filter((child) => child._count.products).map((sub: { id: string; slug: string; name: string; _count: { products: number } }) => (
                       <li key={sub.id}>
                         <Link
-                          href={`/catalog/${cat.slug}/${sub.slug}`}
+                          href={catalogHref(`/catalog/${cat.slug}/${sub.slug}`, searchParams)}
                           className="text-xs text-text-gray hover:text-primary transition-colors flex justify-between py-0.5"
                         >
                           <span>{sub.name}</span>
@@ -155,9 +124,10 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
 
       <div className="flex-1 min-w-0">
         <CatalogPills params={searchParams} />
-        {!search && !searchParams.collection && <CategoryBrowser categories={categories.map((category) => ({ ...category, children: category.children.filter((child) => child._count.products > 0) })).filter((category) => category._count.products > 0 || category.children.length > 0)} />}
+        {!search && !searchParams.collection && <CategoryBrowser params={searchParams} categories={categories.map((category) => ({ ...category, children: category.children.filter((child) => child._count.products > 0) })).filter((category) => category._count.products > 0 || category.children.length > 0)} />}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-2 sm:gap-3">
           <MobileFilterDrawer
+            key={JSON.stringify(searchParams)}
             brands={allBrands}
             productTypes={allTypes}
             colors={allColors}
@@ -208,7 +178,7 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
           </div>
         )}
 
-        <Pagination currentPage={page} totalItems={totalCount} baseParams={searchParams} />
+        <Pagination pathname="/catalog" currentPage={page} totalItems={totalCount} baseParams={searchParams} />
       </div>
     </div>
   );
@@ -216,7 +186,8 @@ async function CatalogContent({ searchParams }: { searchParams: Record<string, s
 
 
 export default async function CatalogPage({ searchParams }: PageProps) {
-  const resolvedParams = await searchParams;
+  const resolvedParams = singleSearchParams(await searchParams);
+  await validateCatalogPage(resolvedParams);
   return (
     <>
       <Header />

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { verifyToken, getTokenFromRequest } from "@/lib/auth";
-import * as XLSX from "xlsx";
+import { XLSX } from "@/lib/spreadsheet";
 
 function checkAdmin(request: Request): boolean {
   const token = getTokenFromRequest(request);

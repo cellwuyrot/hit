@@ -18,6 +18,13 @@
     "news:agent": "node scripts/news-agent.mjs",
     "fix:slugs": "npx tsx scripts/fix-slugs.ts",
     "test:checkout": "node scripts/test-checkout.mjs",
+    "test:availability": "node scripts/test-availability.mjs",
+    "test:feeds": "node scripts/test-availability.mjs tests/feeds.test.ts",
+    "test:navigation": "node scripts/test-availability.mjs tests/navigation.test.ts",
+    "test:seo": "node scripts/test-availability.mjs tests/seo.test.ts",
+    "test:dependencies": "node scripts/test-availability.mjs tests/dependencies.test.ts",
+    "test:backup": "node --test tests/sqlite-backup.test.mjs",
+    "db:backup": "node scripts/sqlite-backup.mjs",
     "test:e2e": "node scripts/test-e2e.mjs",
     "test:review": "node scripts/test-review.mjs"
   },
@@ -34,17 +41,27 @@
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.9.0",
     "dotenv": "^17.4.2",
+    "fast-xml-parser": "5.12.2",
     "imapflow": "^2.15.3",
     "jsonwebtoken": "^9.0.3",
     "mailparser": "^3.15.17",
-    "next": "16.4.4",
-    "nodemailer": "^8.0.10",
+    "next": "16.5.3",
+    "nodemailer": "11.4.1",
     "prisma": "7.10.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "sharp": "0.35.5",
     "ssh2": "^1.17.0",
     "uuid": "^14.0.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "overrides": {
+    "@prisma/config@7.10.1": {
+      "effect": "3.22.6"
+    },
+    "prisma@7.10.1": {
+      "mysql2": "3.25.0"
+    }
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -54,15 +71,14 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/mailparser": "^3.9.0",
     "@types/node": "^20",
-    "@types/nodemailer": "^8.0.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ssh2": "^1.15.5",
     "@types/uuid": "^10.0.0",
     "eslint": "^9",
-    "eslint-config-next": "16.4.4",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
-    "tsx": "^4.21.0",
+    "tsx": "4.23.18",
     "typescript": "^5"
   }
 }

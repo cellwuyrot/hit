@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withSaleStock } from "@/lib/product-rules";
 import { getUserIdFromRequest } from "@/lib/auth";
 
 // Раньше здесь читалось поле decoded.userId, которого в токене нет (signToken
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
 
   const result = items.map((item) => {
     const product = products.find((p) => p.id === item.productId);
-    return { ...item, product };
+    return { ...item, product: product ? withSaleStock(product) : undefined };
   }).filter((i) => i.product);
 
   return NextResponse.json(result);
